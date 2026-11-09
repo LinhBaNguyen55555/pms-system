@@ -1,0 +1,182 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { getSession } from '@/lib/auth';
+
+// GET: Bảng Dashboard theo dõi tiến độ nộp phiếu toàn diện (US-03.4)
+export async function GET(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+
+    const { id } = await params;
+    const periodId = parseInt(id, 10);
+    if (isNaN(periodId)) {
+      return NextResponse.json({ error: 'Mã kỳ đánh giá không hợp lệ' }, { status: 400 });
+    }
+
+    const period = await prisma.appraisalPeriod.findUnique({
+      where: { id: periodId },
+    });
+
+    if (!period) {
+      return NextResponse.json({ error: 'Không tìm thấy kỳ đánh giá' }, { status: 404 });
+    }
+
+    const now = new Date();
+    const selfDeadline = new Date(period.selfReviewDeadline);
+    const mgrDeadline = new Date(managerReviewDeadlineFromPeriod(period));
+    const isClosed = period.status === 'CLOSED';
+    const isSelfReviewLocked = now > selfDeadline || isClosed;
+    const isManagerReviewLocked = now > mgrDeadline || isClosed;
+
+    // Tính số ngày còn lại
+    const daysUntilSelfDeadline = Math.ceil((selfDeadline.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+    const daysUntilMgrDeadline = Math.ceil((mgrDeadline.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+
+    // Lấy toàn bộ phòng ban kèm nhân sự và phiếu đánh giá của kỳ này
+    const departments = await prisma.department.findMany({
+      include: {
+        employees: {
+          include: {
+            position: true,
+            evaluationForms: {
+              where: { periodId },
+              include: {
+                template: true,
+              },
+            },
+          },
+          orderBy: { code: 'asc' },
+        },
+      },
+      orderBy: { name: 'asc' },
+    });
+
+    // Thống kê tổng hợp toàn công ty
+    let totalEmployees = 0;
+    let totalForms = 0;
+    let notStartedTotal = 0;
+    let selfSubmittedTotal = 0;
+    let managerReviewedTotal = 0;
+
+    const departmentStats = departments.map((dept) => {
+      const head = dept.employees.find((e) => e.position?.code === 'HEAD');
+      const staffList = dept.employees.map((emp) => {
+        const form = emp.evaluationForms[0] || null;
+        const status = form?.status || 'NOT_STARTED';
+
+        return {
+          id: emp.id,
+          code: emp.code,
+          fullName: emp.fullName,
+          email: emp.email,
+          position: emp.position?.name || 'Nhân viên',
+          formId: form?.id || null,
+          status,
+          selfTotalScore: form?.selfTotalScore || null,
+          managerTotalScore: form?.managerTotalScore || null,
+          finalGrade: form?.finalGrade || null,
+          updatedAt: form?.updatedAt || null,
+        };
+      });
+
+      const totalInDept = staffList.length;
+      totalEmployees += totalInDept;
+
+      let notStarted = 0;
+      let selfSubmitted = 0;
+      let managerReviewed = 0;
+
+      for (const s of staffList) {
+        if (s.formId) totalForms++;
+        if (s.status === 'NOT_STARTED') {
+          notStarted++;
+          notStartedTotal++;
+        } else if (s.status === 'SELF_SUBMITTED' || s.status === 'DRAFT') {
+          selfSubmitted++;
+          selfSubmittedTotal++;
+        } else if (s.status === 'MANAGER_REVIEWED' || s.status === 'COMPLETED') {
+          managerReviewed++;
+          managerReviewedTotal++;
+        }
+      }
+
+      const submittedCount = selfSubmitted + managerReviewed;
+      const submissionRate = totalInDept > 0 ? Math.round((submittedCount / totalInDept) * 100) : 0;
+      const reviewRate = totalInDept > 0 ? Math.round((managerReviewed / totalInDept) * 100) : 0;
+
+      let statusTag = 'Chậm tiến độ';
+      let statusColor = 'red';
+      if (submissionRate === 100 && reviewRate === 100) {
+        statusTag = 'Hoàn tất 100%';
+        statusColor = 'green';
+      } else if (submissionRate >= 80) {
+        statusTag = 'Tiến độ tốt';
+        statusColor = 'blue';
+      } else if (submissionRate >= 50) {
+        statusTag = 'Cần đôn đốc';
+        statusColor = 'gold';
+      }
+
+      return {
+        id: dept.id,
+        name: dept.name,
+        code: dept.code,
+        headName: head ? head.fullName : 'Chưa bổ nhiệm',
+        headCode: head ? head.code : '',
+        totalStaff: totalInDept,
+        notStarted,
+        selfSubmitted,
+        managerReviewed,
+        submissionRate,
+        reviewRate,
+        statusTag,
+        statusColor,
+        staffList,
+      };
+    });
+
+    const companySubmissionRate =
+      totalForms > 0 ? Math.round(((selfSubmittedTotal + managerReviewedTotal) / totalForms) * 100) : 0;
+    const companyReviewRate =
+      totalForms > 0 ? Math.round((managerReviewedTotal / totalForms) * 100) : 0;
+
+    return NextResponse.json({
+      period: {
+        id: period.id,
+        name: period.name,
+        status: period.status,
+        startDate: period.startDate,
+        endDate: period.endDate,
+        selfReviewDeadline: period.selfReviewDeadline,
+        managerReviewDeadline: period.managerReviewDeadline,
+        isSelfReviewLocked,
+        isManagerReviewLocked,
+        daysUntilSelfDeadline,
+        daysUntilMgrDeadline,
+      },
+      summary: {
+        totalEmployees,
+        totalForms,
+        notStartedTotal,
+        selfSubmittedTotal,
+        managerReviewedTotal,
+        companySubmissionRate,
+        companyReviewRate,
+      },
+      departments: departmentStats,
+    });
+  } catch (error) {
+    console.error('Error fetching progress dashboard:', error);
+    return NextResponse.json({ error: 'Lỗi tải dữ liệu tiến độ nộp phiếu' }, { status: 500 });
+  }
+}
+
+function managerReviewDeadlineFromPeriod(p: { managerReviewDeadline: Date }): Date {
+  return p.managerReviewDeadline;
+}

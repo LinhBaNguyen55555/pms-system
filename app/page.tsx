@@ -63,6 +63,16 @@ import {
   Sliders,
   AlertTriangle,
   BookOpen,
+  Clock,
+  Send,
+  Play,
+  CheckCircle,
+  XCircle,
+  RefreshCw,
+  Bell,
+  BarChart3,
+  Timer,
+  Unlock,
 } from 'lucide-react';
 
 // ==========================================
@@ -234,6 +244,116 @@ interface GradingScale {
 }
 
 // ==========================================
+// US-03: APPRAISAL PERIODS & DASHBOARD TYPES
+// ==========================================
+interface AppraisalPeriod {
+  id: number;
+  name: string;
+  startDate: string;
+  endDate: string;
+  selfReviewDeadline: string;
+  managerReviewDeadline: string;
+  status: 'DRAFT' | 'OPEN' | 'REVIEWING' | 'CLOSED';
+  createdAt?: string;
+  updatedAt?: string;
+  isPastSelfDeadline?: boolean;
+  isPastMgrDeadline?: boolean;
+  isClosed?: boolean;
+  autoPhase?: string;
+  _count?: {
+    evaluationForms: number;
+    goals?: number;
+  };
+}
+
+interface StaffProgressItem {
+  id: number;
+  code: string;
+  fullName: string;
+  email: string;
+  position: string;
+  formId: number | null;
+  status: 'NOT_STARTED' | 'DRAFT' | 'SELF_SUBMITTED' | 'MANAGER_REVIEWED' | 'COMPLETED' | string;
+  selfTotalScore: number | null;
+  managerTotalScore: number | null;
+  finalGrade: string | null;
+  updatedAt: string | null;
+}
+
+interface DeptProgressItem {
+  id: number;
+  name: string;
+  code: string;
+  headName: string;
+  headCode: string;
+  totalStaff: number;
+  notStarted: number;
+  selfSubmitted: number;
+  managerReviewed: number;
+  submissionRate: number;
+  reviewRate: number;
+  statusTag: string;
+  statusColor: string;
+  staffList: StaffProgressItem[];
+}
+
+interface ProgressDashboardData {
+  period: {
+    id: number;
+    name: string;
+    status: string;
+    startDate: string;
+    endDate: string;
+    selfReviewDeadline: string;
+    managerReviewDeadline: string;
+    isSelfReviewLocked: boolean;
+    isManagerReviewLocked: boolean;
+    daysUntilSelfDeadline: number;
+    daysUntilMgrDeadline: number;
+  };
+  summary: {
+    totalEmployees: number;
+    totalForms: number;
+    notStartedTotal: number;
+    selfSubmittedTotal: number;
+    managerReviewedTotal: number;
+    companySubmissionRate: number;
+    companyReviewRate: number;
+  };
+  departments: DeptProgressItem[];
+}
+
+interface MyEvaluationForm {
+  form: {
+    id: number;
+    status: string;
+    selfTotalScore: number | null;
+    managerTotalScore: number | null;
+    finalScore: number | null;
+    finalGrade: string | null;
+    period: {
+      id: number;
+      name: string;
+      startDate: string;
+      endDate: string;
+      selfReviewDeadline: string;
+      managerReviewDeadline: string;
+      status: string;
+    };
+    template?: {
+      id: number;
+      name: string;
+    };
+  } | null;
+  isSelfReviewLocked?: boolean;
+  isManagerReviewLocked?: boolean;
+  isPastSelfDeadline?: boolean;
+  isPastMgrDeadline?: boolean;
+  isClosed?: boolean;
+  message?: string;
+}
+
+// ==========================================
 // GSAP CANVAS CONSTELLATION COMPONENT
 // ==========================================
 function ConstellationBackground() {
@@ -363,7 +483,15 @@ export default function PMSDashboard() {
   // Session & View State
   const [session, setSession] = useState<UserSession | null>(null);
   const [activeTab, setActiveTab] = useState<
-    'employees' | 'departments' | 'positions' | 'criteria' | 'templates' | 'grading_scales' | 'org_chart'
+    | 'employees'
+    | 'departments'
+    | 'positions'
+    | 'criteria'
+    | 'templates'
+    | 'grading_scales'
+    | 'periods'
+    | 'progress_dashboard'
+    | 'org_chart'
   >('employees');
   const [loading, setLoading] = useState(false);
 
@@ -375,6 +503,7 @@ export default function PMSDashboard() {
   const [criteria, setCriteria] = useState<Criterion[]>([]);
   const [templates, setTemplates] = useState<AppraisalTemplate[]>([]);
   const [gradingScales, setGradingScales] = useState<GradingScale[]>([]);
+  const [periods, setPeriods] = useState<AppraisalPeriod[]>([]);
 
   // Filter State - US-01
   const [searchText, setSearchText] = useState('');
@@ -437,6 +566,22 @@ export default function PMSDashboard() {
   // Universal Rubric Lookup for Employee and Manager roles
   const [rubricLookupOpen, setRubricLookupOpen] = useState(false);
 
+  // Modals & State - US-03: Periods & Dashboard
+  const [selectedPeriodId, setSelectedPeriodId] = useState<number | null>(null);
+  const [progressData, setProgressData] = useState<ProgressDashboardData | null>(null);
+  const [loadingProgress, setLoadingProgress] = useState(false);
+  const [periodModalOpen, setPeriodModalOpen] = useState(false);
+  const [editingPeriod, setEditingPeriod] = useState<AppraisalPeriod | null>(null);
+  const [periodForm] = Form.useForm();
+  const [savingPeriod, setSavingPeriod] = useState(false);
+  const [publishingForms, setPublishingForms] = useState(false);
+  const [remindingDeptId, setRemindingDeptId] = useState<number | 'all' | null>(null);
+  const [selectedDeptStaffList, setSelectedDeptStaffList] = useState<DeptProgressItem | null>(null);
+  const [deptStaffDrawerOpen, setDeptStaffDrawerOpen] = useState(false);
+  const [myEvaluation, setMyEvaluation] = useState<MyEvaluationForm | null>(null);
+  const [periodSearchText, setPeriodSearchText] = useState('');
+  const [periodStatusFilter, setPeriodStatusFilter] = useState<string>('ALL');
+
   // Login Form State
   const [loginForm] = Form.useForm();
   const [loggingIn, setLoggingIn] = useState(false);
@@ -446,10 +591,28 @@ export default function PMSDashboard() {
   // ==========================================
   // FETCH DATA
   // ==========================================
+  const fetchProgressData = useCallback(async (periodId: number) => {
+    setLoadingProgress(true);
+    try {
+      const res = await fetch(`/api/periods/${periodId}/progress`);
+      const data = await res.json();
+      if (res.ok) {
+        setProgressData(data);
+      } else {
+        message.error(data.error || 'Lỗi tải tiến độ nộp phiếu');
+      }
+    } catch (err) {
+      console.error(err);
+      message.error('Lỗi kết nối khi tải tiến độ nộp phiếu');
+    } finally {
+      setLoadingProgress(false);
+    }
+  }, []);
+
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const [empRes, deptRes, posRes, orgRes, critRes, tmplRes, gradeRes] = await Promise.all([
+      const [empRes, deptRes, posRes, orgRes, critRes, tmplRes, gradeRes, periodRes, myFormRes] = await Promise.all([
         fetch('/api/employees'),
         fetch('/api/departments'),
         fetch('/api/positions'),
@@ -457,17 +620,22 @@ export default function PMSDashboard() {
         fetch('/api/criteria'),
         fetch('/api/templates'),
         fetch('/api/grading-scales'),
+        fetch('/api/periods'),
+        fetch('/api/evaluations/my-form'),
       ]);
 
-      const [empData, deptData, posData, orgData, critData, tmplData, gradeData] = await Promise.all([
-        empRes.json(),
-        deptRes.json(),
-        posRes.json(),
-        orgRes.json(),
-        critRes.json(),
-        tmplRes.json(),
-        gradeRes.json(),
-      ]);
+      const [empData, deptData, posData, orgData, critData, tmplData, gradeData, periodData, myFormData] =
+        await Promise.all([
+          empRes.json(),
+          deptRes.json(),
+          posRes.json(),
+          orgRes.json(),
+          critRes.json(),
+          tmplRes.json(),
+          gradeRes.json(),
+          periodRes.json(),
+          myFormRes.json(),
+        ]);
 
       if (Array.isArray(empData)) setEmployees(empData);
       if (Array.isArray(deptData)) setDepartments(deptData);
@@ -476,13 +644,24 @@ export default function PMSDashboard() {
       if (critData?.criteria && Array.isArray(critData.criteria)) setCriteria(critData.criteria);
       if (tmplData?.templates && Array.isArray(tmplData.templates)) setTemplates(tmplData.templates);
       if (gradeData?.gradingScales && Array.isArray(gradeData.gradingScales)) setGradingScales(gradeData.gradingScales);
+      if (periodData?.periods && Array.isArray(periodData.periods)) {
+        setPeriods(periodData.periods);
+        if (periodData.periods.length > 0) {
+          const defaultPid = periodData.periods[0].id;
+          setSelectedPeriodId((prev) => prev || defaultPid);
+          fetchProgressData(defaultPid);
+        }
+      }
+      if (myFormData && (myFormData.form || myFormData.message)) {
+        setMyEvaluation(myFormData);
+      }
     } catch (err) {
       console.error(err);
       message.error('Lỗi khi tải dữ liệu hệ thống!');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchProgressData]);
 
   // Login Handler
   const handleLogin = async (values: { username: string; password: string }) => {
@@ -523,6 +702,10 @@ export default function PMSDashboard() {
       setCriteria([]);
       setTemplates([]);
       setGradingScales([]);
+      setPeriods([]);
+      setProgressData(null);
+      setSelectedPeriodId(null);
+      setMyEvaluation(null);
       message.info('Đã đăng xuất khỏi hệ thống');
     } catch {
       message.error('Lỗi đăng xuất');
@@ -1182,6 +1365,255 @@ export default function PMSDashboard() {
   };
 
   // ==========================================
+  // US-03: APPRAISAL PERIODS & DASHBOARD HANDLERS
+  // ==========================================
+  const handleOpenPeriodModal = (period?: AppraisalPeriod) => {
+    if (period) {
+      setEditingPeriod(period);
+      periodForm.setFieldsValue({
+        name: period.name,
+        startDate: period.startDate.slice(0, 10),
+        selfReviewDeadline: period.selfReviewDeadline.slice(0, 10),
+        managerReviewDeadline: period.managerReviewDeadline.slice(0, 10),
+        endDate: period.endDate.slice(0, 10),
+        status: period.status,
+      });
+    } else {
+      setEditingPeriod(null);
+      periodForm.resetFields();
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = now.getMonth() + 1;
+      const monthStr = month < 10 ? `0${month}` : `${month}`;
+      const lastDay = new Date(year, month, 0).getDate();
+      periodForm.setFieldsValue({
+        name: `Kỳ đánh giá Tháng ${month}/${year}`,
+        startDate: `${year}-${monthStr}-01`,
+        selfReviewDeadline: `${year}-${monthStr}-20`,
+        managerReviewDeadline: `${year}-${monthStr}-27`,
+        endDate: `${year}-${monthStr}-${lastDay}`,
+        status: 'OPEN',
+      });
+    }
+    setPeriodModalOpen(true);
+  };
+
+  const handleApplyPeriodPreset = (
+    presetKey: 'this_month' | 'next_month' | 'this_quarter' | 'half_year' | 'full_year'
+  ) => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth() + 1;
+
+    let name = '';
+    let start = '';
+    let selfDeadline = '';
+    let mgrDeadline = '';
+    let end = '';
+
+    if (presetKey === 'this_month') {
+      const monthStr = month < 10 ? `0${month}` : `${month}`;
+      const lastDay = new Date(year, month, 0).getDate();
+      name = `Kỳ đánh giá Tháng ${month}/${year}`;
+      start = `${year}-${monthStr}-01`;
+      selfDeadline = `${year}-${monthStr}-20`;
+      mgrDeadline = `${year}-${monthStr}-27`;
+      end = `${year}-${monthStr}-${lastDay}`;
+    } else if (presetKey === 'next_month') {
+      const nextMonth = month === 12 ? 1 : month + 1;
+      const nextYear = month === 12 ? year + 1 : year;
+      const monthStr = nextMonth < 10 ? `0${nextMonth}` : `${nextMonth}`;
+      const lastDay = new Date(nextYear, nextMonth, 0).getDate();
+      name = `Kỳ đánh giá Tháng ${nextMonth}/${nextYear}`;
+      start = `${nextYear}-${monthStr}-01`;
+      selfDeadline = `${nextYear}-${monthStr}-20`;
+      mgrDeadline = `${nextYear}-${monthStr}-27`;
+      end = `${nextYear}-${monthStr}-${lastDay}`;
+    } else if (presetKey === 'this_quarter') {
+      const currentQ = Math.floor((month - 1) / 3) + 1;
+      const startMonth = (currentQ - 1) * 3 + 1;
+      const endMonth = currentQ * 3;
+      const startMonthStr = startMonth < 10 ? `0${startMonth}` : `${startMonth}`;
+      const endMonthStr = endMonth < 10 ? `0${endMonth}` : `${endMonth}`;
+      const lastDay = new Date(year, endMonth, 0).getDate();
+      name = `Kỳ đánh giá Quý ${currentQ}/${year}`;
+      start = `${year}-${startMonthStr}-01`;
+      selfDeadline = `${year}-${endMonthStr}-15`;
+      mgrDeadline = `${year}-${endMonthStr}-25`;
+      end = `${year}-${endMonthStr}-${lastDay}`;
+    } else if (presetKey === 'half_year') {
+      const isSecondHalf = month > 6;
+      name = isSecondHalf ? `Kỳ đánh giá 6 Tháng Cuối Năm ${year}` : `Kỳ đánh giá 6 Tháng Đầu Năm ${year}`;
+      start = isSecondHalf ? `${year}-07-01` : `${year}-01-01`;
+      selfDeadline = isSecondHalf ? `${year}-12-15` : `${year}-06-15`;
+      mgrDeadline = isSecondHalf ? `${year}-12-25` : `${year}-06-25`;
+      end = isSecondHalf ? `${year}-12-31` : `${year}-06-30`;
+    } else if (presetKey === 'full_year') {
+      name = `Kỳ đánh giá Tổng kết Năm ${year}`;
+      start = `${year}-01-01`;
+      selfDeadline = `${year}-12-20`;
+      mgrDeadline = `${year}-12-28`;
+      end = `${year}-12-31`;
+    }
+
+    periodForm.setFieldsValue({
+      name,
+      startDate: start,
+      selfReviewDeadline: selfDeadline,
+      managerReviewDeadline: mgrDeadline,
+      endDate: end,
+    });
+    message.success(`Đã áp dụng mẫu thiết lập nhanh: ${name}!`);
+  };
+
+  const handleSavePeriod = async () => {
+    try {
+      const values = await periodForm.validateFields();
+      const start = new Date(values.startDate);
+      const selfDeadline = new Date(values.selfReviewDeadline);
+      const mgrDeadline = new Date(values.managerReviewDeadline);
+      const end = new Date(values.endDate);
+
+      // Business Rule Validation
+      if (start >= selfDeadline) {
+        message.error('Ngày mở kỳ (Start Date) phải diễn ra trước hạn chót nhân viên tự đánh giá!');
+        return;
+      }
+      if (selfDeadline >= mgrDeadline) {
+        message.error('Hạn chót nhân viên tự đánh giá phải trước hạn chót Trưởng bộ phận duyệt!');
+        return;
+      }
+      if (mgrDeadline > end) {
+        message.error('Hạn chót Trưởng bộ phận duyệt phải trước hoặc bằng ngày kết thúc kỳ!');
+        return;
+      }
+
+      setSavingPeriod(true);
+      const payload = {
+        name: values.name.trim(),
+        startDate: values.startDate,
+        selfReviewDeadline: values.selfReviewDeadline,
+        managerReviewDeadline: values.managerReviewDeadline,
+        endDate: values.endDate,
+        status: values.status || 'OPEN',
+      };
+
+      const isEdit = !!editingPeriod;
+      const url = isEdit ? `/api/periods/${editingPeriod.id}` : '/api/periods';
+      const method = isEdit ? 'PUT' : 'POST';
+
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (res.ok) {
+        message.success(isEdit ? 'Cập nhật kỳ đánh giá thành công!' : 'Tạo mới kỳ đánh giá thành công!');
+        setPeriodModalOpen(false);
+        fetchData();
+        if (data.period?.id) {
+          setSelectedPeriodId(data.period.id);
+          fetchProgressData(data.period.id);
+        }
+      } else {
+        message.error(data.error || 'Lỗi khi lưu kỳ đánh giá');
+      }
+    } catch {
+      // Form validation error
+    } finally {
+      setSavingPeriod(false);
+    }
+  };
+
+  const handlePublishForms = async (periodId: number) => {
+    setPublishingForms(true);
+    try {
+      const res = await fetch(`/api/periods/${periodId}/publish-forms`, { method: 'POST' });
+      const data = await res.json();
+      if (res.ok) {
+        confetti({ particleCount: 100, spread: 80, origin: { y: 0.6 } });
+        message.success(data.message || 'Đã phát hành phiếu đánh giá tự động thành công!');
+        fetchData();
+        fetchProgressData(periodId);
+      } else {
+        message.error(data.error || 'Lỗi phát hành phiếu đánh giá');
+      }
+    } catch {
+      message.error('Lỗi kết nối máy chủ khi phát hành phiếu');
+    } finally {
+      setPublishingForms(false);
+    }
+  };
+
+  const handleTogglePeriodStatus = async (period: AppraisalPeriod) => {
+    try {
+      const newStatus = period.status === 'CLOSED' ? 'OPEN' : 'CLOSED';
+      const res = await fetch(`/api/periods/${period.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        message.success(
+          newStatus === 'CLOSED'
+            ? 'Đã đóng và khóa sổ kỳ đánh giá thành công!'
+            : 'Đã mở lại kỳ đánh giá thành công!'
+        );
+        fetchData();
+        fetchProgressData(period.id);
+      } else {
+        message.error(data.error || 'Lỗi cập nhật trạng thái kỳ');
+      }
+    } catch {
+      message.error('Lỗi kết nối máy chủ');
+    }
+  };
+
+  const handleDeletePeriod = async (periodId: number) => {
+    try {
+      const res = await fetch(`/api/periods/${periodId}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok) {
+        message.success('Đã xóa kỳ đánh giá thành công!');
+        fetchData();
+      } else {
+        message.error(data.error || 'Lỗi xóa kỳ đánh giá');
+      }
+    } catch {
+      message.error('Lỗi kết nối');
+    }
+  };
+
+  const handleRemind = async (periodId: number, deptId?: number, empId?: number) => {
+    try {
+      setRemindingDeptId(deptId ? deptId : 'all');
+      const res = await fetch(`/api/periods/${periodId}/remind`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ departmentId: deptId, employeeId: empId }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        message.success(data.message || 'Đã gửi đôn đốc thành công!');
+      } else {
+        message.error(data.error || 'Lỗi gửi đôn đốc');
+      }
+    } catch {
+      message.error('Lỗi kết nối máy chủ khi gửi đôn đốc');
+    } finally {
+      setRemindingDeptId(null);
+    }
+  };
+
+  const handleOpenDeptStaffDrawer = (deptProgress: DeptProgressItem) => {
+    setSelectedDeptStaffList(deptProgress);
+    setDeptStaffDrawerOpen(true);
+  };
+
+  // ==========================================
   // FILTERED DATA SETS
   // ==========================================
   const filteredEmployees = useMemo(() => {
@@ -1217,6 +1649,17 @@ export default function PMSDashboard() {
       return String(t.positionId) === selectedTemplatePosition;
     });
   }, [templates, selectedTemplatePosition]);
+
+  const filteredPeriods = useMemo(() => {
+    return periods.filter((p) => {
+      const matchSearch =
+        periodSearchText === '' ||
+        p.name.toLowerCase().includes(periodSearchText.toLowerCase());
+      const matchStatus =
+        periodStatusFilter === 'ALL' || p.status === periodStatusFilter;
+      return matchSearch && matchStatus;
+    });
+  }, [periods, periodSearchText, periodStatusFilter]);
 
   const managerSubordinates = useMemo(() => {
     if (!session?.employeeId) return [];
@@ -1890,6 +2333,97 @@ export default function PMSDashboard() {
               </Descriptions>
             </div>
 
+            {/* Widget: Tiến độ kỳ đánh giá của tôi (US-03.3) */}
+            <div className="glass-card p-6 rounded-2xl border-blue-200/80 bg-gradient-to-br from-white to-blue-50/30 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold shadow-md shadow-blue-500/20">
+                    <Calendar className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-slate-900 text-base">
+                      {myEvaluation?.form?.period?.name || 'Kỳ đánh giá định kỳ hiện tại (US-03)'}
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Theo dõi thời hạn nộp tự đánh giá và tình trạng khóa/mở form của bạn.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {myEvaluation?.form ? (
+                    <span
+                      className={`px-3 py-1 rounded-full text-xs font-bold ${
+                        myEvaluation.form.status === 'MANAGER_REVIEWED' || myEvaluation.form.status === 'COMPLETED'
+                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                          : myEvaluation.form.status === 'SELF_SUBMITTED'
+                          ? 'bg-blue-100 text-blue-800 border border-blue-300'
+                          : 'bg-amber-100 text-amber-800 border border-amber-300'
+                      }`}
+                    >
+                      {myEvaluation.form.status === 'MANAGER_REVIEWED'
+                        ? '✅ Trưởng phòng đã chấm điểm'
+                        : myEvaluation.form.status === 'SELF_SUBMITTED'
+                        ? '⏳ Đã tự chấm (Đang chờ Quản lý duyệt)'
+                        : myEvaluation.form.status === 'DRAFT'
+                        ? '📝 Đang soạn nháp'
+                        : '⚠️ Chưa nộp tự đánh giá'}
+                    </span>
+                  ) : (
+                    <Tag color="default">Chưa phát hành phiếu</Tag>
+                  )}
+                </div>
+              </div>
+
+              {myEvaluation?.form?.period && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 text-xs">
+                  <div className="p-3 bg-white/80 rounded-xl border border-slate-200">
+                    <span className="text-slate-400 block mb-0.5">Mở kỳ đánh giá:</span>
+                    <span className="font-mono font-semibold text-slate-800">
+                      {new Date(myEvaluation.form.period.startDate).toLocaleDateString('vi-VN')}
+                    </span>
+                  </div>
+
+                  <div
+                    className={`p-3 rounded-xl border ${
+                      myEvaluation.isSelfReviewLocked
+                        ? 'bg-rose-50/80 border-rose-200 text-rose-800'
+                        : 'bg-blue-50/80 border-blue-200 text-blue-900'
+                    }`}
+                  >
+                    <span className="block mb-0.5 font-bold">
+                      Hạn chót Nhân viên tự đánh giá:
+                    </span>
+                    <span className="font-mono font-black text-sm">
+                      {new Date(myEvaluation.form.period.selfReviewDeadline).toLocaleDateString('vi-VN')}
+                    </span>
+                    <div className="text-[11px] mt-1 font-medium">
+                      {myEvaluation.isSelfReviewLocked
+                        ? '🔒 Đã hết hạn hoặc form đã khóa'
+                        : '🔓 Đang trong hạn nộp tự đánh giá'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-white/80 rounded-xl border border-slate-200">
+                    <span className="text-slate-400 block mb-0.5">Hạn chót Trưởng phòng duyệt:</span>
+                    <span className="font-mono font-semibold text-slate-800">
+                      {new Date(myEvaluation.form.period.managerReviewDeadline).toLocaleDateString('vi-VN')}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Automatic Lock Warning Banner (US-03.3) */}
+              {myEvaluation?.isSelfReviewLocked && (
+                <div className="p-3 bg-rose-50 rounded-xl border border-rose-200 flex items-center gap-3 text-xs text-rose-800">
+                  <Lock className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                  <div>
+                    <strong>Cơ chế khóa tự động:</strong> Chức năng chỉnh sửa bản tự đánh giá đã bị khóa theo mốc thời gian quy định hoặc do bạn đã nộp bài thành công.
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <motion.div whileHover={{ y: -2 }} className="glass-card p-6 rounded-2xl border-amber-200/80 bg-gradient-to-br from-white to-amber-50/40">
                 <div className="flex items-center gap-2 text-amber-700 font-bold text-sm mb-3">
@@ -2077,17 +2611,30 @@ export default function PMSDashboard() {
                     title: 'Thao tác',
                     key: 'action',
                     render: (_: unknown, record: Employee) => (
-                      <Button
-                        size="small"
-                        icon={<Eye className="w-3.5 h-3.5" />}
-                        className="rounded-lg"
-                        onClick={() => {
-                          setViewEmployee(record);
-                          setDetailDrawerOpen(true);
-                        }}
-                      >
-                        Hồ sơ
-                      </Button>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          size="small"
+                          icon={<Eye className="w-3.5 h-3.5" />}
+                          className="rounded-lg"
+                          onClick={() => {
+                            setViewEmployee(record);
+                            setDetailDrawerOpen(true);
+                          }}
+                        >
+                          Hồ sơ
+                        </Button>
+                        {selectedPeriodId && (
+                          <Tooltip title="Đôn đốc hoàn thành tự đánh giá">
+                            <Button
+                              size="small"
+                              type="text"
+                              icon={<Bell className="w-3.5 h-3.5 text-amber-600" />}
+                              onClick={() => handleRemind(selectedPeriodId, undefined, record.id)}
+                              className="hover:bg-amber-50 rounded-lg"
+                            />
+                          </Tooltip>
+                        )}
+                      </div>
                     ),
                   },
                 ]}
@@ -2206,6 +2753,8 @@ export default function PMSDashboard() {
                 { key: 'criteria', label: 'Kho tiêu chí Rubric', icon: Target, count: criteria.length },
                 { key: 'templates', label: 'Mẫu phiếu đánh giá', icon: FileSpreadsheet, count: templates.length },
                 { key: 'grading_scales', label: 'Thang điểm xếp loại', icon: Award, count: gradingScales.length },
+                { key: 'periods', label: 'Kỳ đánh giá & Đợt chấm', icon: Calendar, count: periods.length },
+                { key: 'progress_dashboard', label: 'Giám sát tiến độ nộp bài', icon: BarChart3, count: null },
                 { key: 'org_chart', label: 'Sơ đồ phân cấp managerId', icon: GitFork, count: null },
               ].map((tab) => {
                 const active = activeTab === tab.key;
@@ -3005,6 +3554,697 @@ export default function PMSDashboard() {
                               icon={<Edit3 className="w-4 h-4 text-blue-600" />}
                               onClick={() => handleOpenScaleModal(record)}
                             />
+                          ),
+                        },
+                      ]}
+                    />
+                  </div>
+                </motion.div>
+              )}
+
+              {/* TAB: PERIODS (US-03.1 & US-03.2) */}
+              {activeTab === 'periods' && (
+                <motion.div
+                  key="periods"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  transition={{ duration: 0.2 }}
+                  className="glass-card p-6 rounded-2xl space-y-4"
+                >
+                  {/* Header & Filter Controls */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-white/70 p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
+                    <div className="flex flex-wrap items-center gap-3 flex-1">
+                      <div className="relative">
+                        <Input
+                          placeholder="Tìm theo tên kỳ đánh giá..."
+                          prefix={<Search className="w-4 h-4 text-slate-400 mr-1" />}
+                          value={periodSearchText}
+                          onChange={(e) => setPeriodSearchText(e.target.value)}
+                          allowClear
+                          className="w-64 h-10 rounded-xl text-xs"
+                        />
+                      </div>
+                      <Select
+                        value={periodStatusFilter}
+                        onChange={setPeriodStatusFilter}
+                        className="w-48 h-10 rounded-xl text-xs"
+                        options={[
+                          { value: 'ALL', label: 'Tất cả trạng thái' },
+                          { value: 'OPEN', label: 'Đang mở (OPEN)' },
+                          { value: 'REVIEWING', label: 'Đang chấm điểm (REVIEWING)' },
+                          { value: 'DRAFT', label: 'Bản nháp (DRAFT)' },
+                          { value: 'CLOSED', label: 'Đã khóa sổ (CLOSED)' },
+                        ]}
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="primary"
+                        icon={<Plus className="w-4 h-4" />}
+                        onClick={() => handleOpenPeriodModal()}
+                        className="h-10 rounded-xl font-semibold bg-gradient-to-r from-blue-600 to-indigo-600 shadow-md shadow-blue-500/20"
+                      >
+                        Khởi tạo kỳ đánh giá mới
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Period Table */}
+                  <Table
+                    dataSource={filteredPeriods.map((p) => ({ ...p, key: p.id }))}
+                    loading={loading}
+                    pagination={{ pageSize: 8 }}
+                    columns={[
+                      {
+                        title: 'Tên kỳ đánh giá & Trạng thái',
+                        key: 'name',
+                        render: (_: unknown, record: AppraisalPeriod) => {
+                          const statusColorMap: Record<string, string> = {
+                            DRAFT: 'default',
+                            OPEN: 'success',
+                            REVIEWING: 'processing',
+                            CLOSED: 'error',
+                          };
+                          const statusTextMap: Record<string, string> = {
+                            DRAFT: 'Bản nháp',
+                            OPEN: 'Đang mở',
+                            REVIEWING: 'Đang chấm điểm',
+                            CLOSED: 'Đã đóng / Khóa sổ',
+                          };
+                          return (
+                            <div className="space-y-1">
+                              <div className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                                <Calendar className="w-4 h-4 text-indigo-600" />
+                                {record.name}
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <Tag color={statusColorMap[record.status] || 'default'} className="font-semibold text-xs">
+                                  {statusTextMap[record.status] || record.status}
+                                </Tag>
+                                <span className="text-[11px] text-slate-400 font-mono">Mã kỳ: #{record.id}</span>
+                              </div>
+                            </div>
+                          );
+                        },
+                      },
+                      {
+                        title: 'Timeline 4 mốc thời hạn',
+                        key: 'timeline',
+                        render: (_: unknown, record: AppraisalPeriod) => (
+                          <div className="space-y-1 text-xs">
+                            <div className="flex items-center gap-2">
+                              <span className="text-slate-400 w-24">1. Ngày mở kỳ:</span>
+                              <span className="font-mono font-medium text-slate-700">
+                                {new Date(record.startDate).toLocaleDateString('vi-VN')}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-slate-400 w-24">2. Hạn NV tự nộp:</span>
+                              <span
+                                className={`font-mono font-bold px-1.5 py-0.2 rounded ${
+                                  record.isPastSelfDeadline
+                                    ? 'bg-rose-50 text-rose-600 border border-rose-200'
+                                    : 'bg-emerald-50 text-emerald-700'
+                                }`}
+                              >
+                                {new Date(record.selfReviewDeadline).toLocaleDateString('vi-VN')}
+                                {record.isPastSelfDeadline ? ' (Đã khóa nộp)' : ' (Còn hạn)'}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-slate-400 w-24">3. Hạn QL duyệt:</span>
+                              <span
+                                className={`font-mono font-bold px-1.5 py-0.2 rounded ${
+                                  record.isPastMgrDeadline
+                                    ? 'bg-rose-50 text-rose-600 border border-rose-200'
+                                    : 'bg-blue-50 text-blue-700'
+                                }`}
+                              >
+                                {new Date(record.managerReviewDeadline).toLocaleDateString('vi-VN')}
+                                {record.isPastMgrDeadline ? ' (Đã khóa chấm)' : ' (Còn hạn)'}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-slate-400 w-24">4. Ngày kết thúc:</span>
+                              <span className="font-mono font-medium text-slate-700">
+                                {new Date(record.endDate).toLocaleDateString('vi-VN')}
+                              </span>
+                            </div>
+                          </div>
+                        ),
+                      },
+                      {
+                        title: 'Giai đoạn hiện tại (Auto-Phase)',
+                        key: 'autoPhase',
+                        render: (_: unknown, record: AppraisalPeriod) => {
+                          const phase = record.autoPhase || 'Đang mở';
+                          const isClosed = record.status === 'CLOSED';
+                          return (
+                            <div className="space-y-1">
+                              <span
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
+                                  isClosed
+                                    ? 'bg-slate-100 text-slate-600 border border-slate-300'
+                                    : record.isPastMgrDeadline
+                                    ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                    : record.isPastSelfDeadline
+                                    ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                                    : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                }`}
+                              >
+                                {isClosed ? (
+                                  <Lock className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Clock className="w-3.5 h-3.5 animate-spin" />
+                                )}
+                                {phase}
+                              </span>
+                              <div className="text-[11px] text-slate-400">
+                                {record.isPastSelfDeadline
+                                  ? '🔒 Đã tự động khóa quyền nộp của Nhân viên'
+                                  : '🔓 Nhân viên đang được phép tự đánh giá'}
+                              </div>
+                            </div>
+                          );
+                        },
+                      },
+                      {
+                        title: 'Phiếu đã phát hành',
+                        key: 'forms',
+                        align: 'center',
+                        render: (_: unknown, record: AppraisalPeriod) => {
+                          const count = record._count?.evaluationForms || 0;
+                          return (
+                            <div>
+                              <div className="font-mono font-black text-lg text-indigo-700">{count}</div>
+                              <div className="text-[10px] text-slate-400">
+                                {count > 0 ? 'Đã phát hành' : 'Chưa phát hành'}
+                              </div>
+                            </div>
+                          );
+                        },
+                      },
+                      {
+                        title: 'Thao tác nghiệp vụ',
+                        key: 'action',
+                        align: 'center',
+                        render: (_: unknown, record: AppraisalPeriod) => (
+                          <div className="flex flex-wrap items-center justify-center gap-1.5">
+                            <Popconfirm
+                              title="Phát hành phiếu đánh giá tự động?"
+                              description="Hệ thống sẽ quét toàn bộ nhân sự đang hoạt động và khởi tạo phiếu đánh giá trống theo đúng mẫu chức danh."
+                              okText="Phát hành ngay"
+                              cancelText="Hủy"
+                              onConfirm={() => handlePublishForms(record.id)}
+                            >
+                              <Tooltip title="Phát hành phiếu đánh giá tự động cho toàn công ty (US-03.2)">
+                                <Button
+                                  size="small"
+                                  type="primary"
+                                  loading={publishingForms}
+                                  icon={<Play className="w-3.5 h-3.5" />}
+                                  className="rounded-lg bg-emerald-600 text-xs font-semibold"
+                                >
+                                  Phát hành phiếu
+                                </Button>
+                              </Tooltip>
+                            </Popconfirm>
+
+                            <Tooltip title="Xem Dashboard giám sát tiến độ nộp bài của kỳ này">
+                              <Button
+                                size="small"
+                                icon={<BarChart3 className="w-3.5 h-3.5 text-blue-600" />}
+                                className="rounded-lg text-xs"
+                                onClick={() => {
+                                  setSelectedPeriodId(record.id);
+                                  fetchProgressData(record.id);
+                                  setActiveTab('progress_dashboard');
+                                }}
+                              >
+                                Tiến độ
+                              </Button>
+                            </Tooltip>
+
+                            <Tooltip title="Chỉnh sửa hoặc gia hạn timeline mốc thời gian">
+                              <Button
+                                size="small"
+                                icon={<Edit3 className="w-3.5 h-3.5 text-indigo-600" />}
+                                className="rounded-lg"
+                                onClick={() => handleOpenPeriodModal(record)}
+                              />
+                            </Tooltip>
+
+                            <Popconfirm
+                              title={record.status === 'CLOSED' ? 'Mở lại kỳ đánh giá?' : 'Đóng và khóa sổ kỳ đánh giá?'}
+                              description={
+                                record.status === 'CLOSED'
+                                  ? 'Kỳ đánh giá sẽ chuyển lại trạng thái hoạt động.'
+                                  : 'Toàn bộ phiếu đánh giá sẽ bị khóa, không ai được phép sửa đổi.'
+                              }
+                              okText="Xác nhận"
+                              cancelText="Hủy"
+                              onConfirm={() => handleTogglePeriodStatus(record)}
+                            >
+                              <Tooltip title={record.status === 'CLOSED' ? 'Mở lại kỳ' : 'Đóng / Khóa sổ kỳ'}>
+                                <Button
+                                  size="small"
+                                  icon={
+                                    record.status === 'CLOSED' ? (
+                                      <Unlock className="w-3.5 h-3.5 text-emerald-600" />
+                                    ) : (
+                                      <Lock className="w-3.5 h-3.5 text-amber-600" />
+                                    )
+                                  }
+                                  className="rounded-lg"
+                                />
+                              </Tooltip>
+                            </Popconfirm>
+
+                            <Popconfirm
+                              title="Xóa kỳ đánh giá này?"
+                              description="Chỉ có thể xóa kỳ đánh giá khi chưa có nhân viên nào bắt đầu nộp bài."
+                              okText="Xóa kỳ"
+                              cancelText="Hủy"
+                              okButtonProps={{ danger: true }}
+                              onConfirm={() => handleDeletePeriod(record.id)}
+                            >
+                              <Tooltip title="Xóa kỳ đánh giá">
+                                <Button
+                                  size="small"
+                                  type="text"
+                                  danger
+                                  icon={<Trash2 className="w-3.5 h-3.5" />}
+                                  className="rounded-lg"
+                                />
+                              </Tooltip>
+                            </Popconfirm>
+                          </div>
+                        ),
+                      },
+                    ]}
+                  />
+                </motion.div>
+              )}
+
+              {/* TAB: PROGRESS DASHBOARD (US-03.4) */}
+              {activeTab === 'progress_dashboard' && (
+                <motion.div
+                  key="progress_dashboard"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  transition={{ duration: 0.2 }}
+                  className="space-y-6"
+                >
+                  {/* Dashboard Top Selector & Action Bar */}
+                  <div className="glass-card p-5 rounded-2xl flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold shadow-md shadow-blue-500/20">
+                        <BarChart3 className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <div className="text-sm font-bold text-slate-800">
+                          Bảng giám sát tiến độ nộp phiếu thời gian thực (US-03.4)
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          Theo dõi tỷ lệ nộp bài 14 phòng ban theo 3 trạng thái chuẩn để kịp thời đôn đốc các đơn vị chậm tiến độ.
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-slate-600">Chọn kỳ:</span>
+                        <Select
+                          value={selectedPeriodId}
+                          onChange={(val) => {
+                            setSelectedPeriodId(val);
+                            fetchProgressData(val);
+                          }}
+                          className="w-64 h-10 rounded-xl text-xs font-medium"
+                          options={periods.map((p) => ({
+                            value: p.id,
+                            label: `${p.name} (${p.status})`,
+                          }))}
+                        />
+                      </div>
+
+                      {selectedPeriodId && (
+                        <>
+                          <Button
+                            icon={<RefreshCw className={`w-4 h-4 ${loadingProgress ? 'animate-spin' : ''}`} />}
+                            onClick={() => fetchProgressData(selectedPeriodId)}
+                            className="h-10 rounded-xl font-medium"
+                          >
+                            Làm mới
+                          </Button>
+                          <Popconfirm
+                            title="Gửi đôn đốc toàn bộ nhân sự chưa nộp?"
+                            description="Hệ thống sẽ phát thông báo nhắc nhở tới tất cả nhân sự đang ở trạng thái 'Chưa làm' hoặc 'Đang soạn nháp'."
+                            okText="Gửi ngay"
+                            cancelText="Hủy"
+                            onConfirm={() => handleRemind(selectedPeriodId)}
+                          >
+                            <Button
+                              type="primary"
+                              loading={remindingDeptId === 'all'}
+                              icon={<Bell className="w-4 h-4" />}
+                              className="h-10 rounded-xl font-semibold bg-gradient-to-r from-amber-500 to-orange-500 shadow-md shadow-amber-500/20"
+                            >
+                              Đôn đốc toàn bộ chưa nộp
+                            </Button>
+                          </Popconfirm>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Deadline Countdown & Auto-Lock Badges */}
+                  {progressData && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div
+                        className={`p-4 rounded-2xl border flex items-center justify-between ${
+                          progressData.period.isSelfReviewLocked
+                            ? 'bg-rose-50/70 border-rose-200'
+                            : 'bg-blue-50/70 border-blue-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold ${
+                              progressData.period.isSelfReviewLocked
+                                ? 'bg-rose-500 text-white'
+                                : 'bg-blue-500 text-white'
+                            }`}
+                          >
+                            <Timer className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                              Hạn chót Nhân viên tự đánh giá
+                            </div>
+                            <div className="text-sm font-bold text-slate-800">
+                              {new Date(progressData.period.selfReviewDeadline).toLocaleDateString('vi-VN')}
+                            </div>
+                          </div>
+                        </div>
+                        <div>
+                          {progressData.period.isSelfReviewLocked ? (
+                            <Tag color="red" className="font-bold text-xs px-2.5 py-1 rounded-full">
+                              🔒 Đã khóa tự nộp bài
+                            </Tag>
+                          ) : (
+                            <Tag color="blue" className="font-bold text-xs px-2.5 py-1 rounded-full">
+                              ⏳ Còn {progressData.period.daysUntilSelfDeadline} ngày
+                            </Tag>
+                          )}
+                        </div>
+                      </div>
+
+                      <div
+                        className={`p-4 rounded-2xl border flex items-center justify-between ${
+                          progressData.period.isManagerReviewLocked
+                            ? 'bg-rose-50/70 border-rose-200'
+                            : 'bg-emerald-50/70 border-emerald-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold ${
+                              progressData.period.isManagerReviewLocked
+                                ? 'bg-rose-500 text-white'
+                                : 'bg-emerald-500 text-white'
+                            }`}
+                          >
+                            <Crown className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                              Hạn chót Trưởng bộ phận duyệt
+                            </div>
+                            <div className="text-sm font-bold text-slate-800">
+                              {new Date(progressData.period.managerReviewDeadline).toLocaleDateString('vi-VN')}
+                            </div>
+                          </div>
+                        </div>
+                        <div>
+                          {progressData.period.isManagerReviewLocked ? (
+                            <Tag color="red" className="font-bold text-xs px-2.5 py-1 rounded-full">
+                              🔒 Đã khóa chấm điểm QL
+                            </Tag>
+                          ) : (
+                            <Tag color="green" className="font-bold text-xs px-2.5 py-1 rounded-full">
+                              ⏳ Còn {progressData.period.daysUntilMgrDeadline} ngày
+                            </Tag>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 4 Metric Cards */}
+                  {progressData && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                      <div className="glass-card p-5 rounded-2xl relative overflow-hidden">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                              Tổng số phiếu phát hành
+                            </div>
+                            <div className="text-3xl font-black text-slate-900 mt-1">
+                              {progressData.summary.totalForms}
+                            </div>
+                            <div className="text-xs text-slate-500 mt-1">
+                              Trên tổng số {progressData.summary.totalEmployees} nhân sự
+                            </div>
+                          </div>
+                          <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                            <FileSpreadsheet className="w-6 h-6" />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="glass-card p-5 rounded-2xl relative overflow-hidden border-amber-200/60 bg-amber-50/20">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-xs font-bold text-amber-600 uppercase tracking-wider">
+                              1. Chưa làm bài
+                            </div>
+                            <div className="text-3xl font-black text-amber-600 mt-1">
+                              {progressData.summary.notStartedTotal}
+                            </div>
+                            <div className="text-xs text-amber-700 mt-1">
+                              Chưa nộp tự đánh giá
+                            </div>
+                          </div>
+                          <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center font-bold">
+                            <Clock className="w-6 h-6" />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="glass-card p-5 rounded-2xl relative overflow-hidden border-blue-200/60 bg-blue-50/20">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-xs font-bold text-blue-600 uppercase tracking-wider">
+                              2. Đã tự chấm (Chờ duyệt)
+                            </div>
+                            <div className="text-3xl font-black text-blue-600 mt-1">
+                              {progressData.summary.selfSubmittedTotal}
+                            </div>
+                            <div className="text-xs text-blue-700 mt-1">
+                              Đã nộp lên Trưởng phòng
+                            </div>
+                          </div>
+                          <div className="w-12 h-12 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
+                            <Send className="w-6 h-6" />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="glass-card p-5 rounded-2xl relative overflow-hidden border-emerald-200/60 bg-emerald-50/20">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-xs font-bold text-emerald-600 uppercase tracking-wider">
+                              3. Quản lý đã chấm
+                            </div>
+                            <div className="text-3xl font-black text-emerald-600 mt-1">
+                              {progressData.summary.managerReviewedTotal}
+                            </div>
+                            <div className="text-xs text-emerald-700 mt-1">
+                              Hoàn thành cả 2 cấp
+                            </div>
+                          </div>
+                          <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
+                            <CheckCircle2 className="w-6 h-6" />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Company Overall Progress Bar */}
+                  {progressData && (
+                    <div className="glass-card p-5 rounded-2xl space-y-2">
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+                        <span>Tiến độ nộp bài toàn công ty:</span>
+                        <span className="font-mono text-indigo-600 text-sm">
+                          {progressData.summary.companySubmissionRate}% đã nộp • {progressData.summary.companyReviewRate}% đã duyệt xong
+                        </span>
+                      </div>
+                      <Progress
+                        percent={progressData.summary.companySubmissionRate}
+                        success={{ percent: progressData.summary.companyReviewRate }}
+                        status="active"
+                        strokeColor="#3b82f6"
+                      />
+                    </div>
+                  )}
+
+                  {/* Department Monitoring Table (14 Departments) */}
+                  <div className="glass-card p-6 rounded-2xl space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <div className="font-bold text-slate-800 text-base flex items-center gap-2">
+                          <Building2 className="w-5 h-5 text-indigo-600" />
+                          Tiến độ nộp bài theo 14 Phòng ban trực thuộc
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          Theo dõi tỷ lệ hoàn thành của từng đơn vị và mở danh sách để đôn đốc cá nhân.
+                        </div>
+                      </div>
+                      {progressData && (
+                        <span className="text-xs font-mono font-semibold px-2.5 py-1 rounded bg-slate-100 text-slate-700">
+                          Tổng 14 phòng ban
+                        </span>
+                      )}
+                    </div>
+
+                    <Table
+                      dataSource={progressData?.departments.map((d) => ({ ...d, key: d.id })) || []}
+                      loading={loadingProgress}
+                      pagination={false}
+                      columns={[
+                        {
+                          title: 'Phòng ban & Trưởng phòng',
+                          key: 'dept',
+                          render: (_: unknown, record: DeptProgressItem) => (
+                            <div>
+                              <div className="font-bold text-slate-800 text-sm">
+                                {record.name}
+                              </div>
+                              <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500">
+                                <span className="font-mono font-bold text-indigo-600 bg-indigo-50 px-1.5 py-0.2 rounded border border-indigo-200">
+                                  {record.code}
+                                </span>
+                                <span>Trưởng phòng: <strong>{record.headName}</strong></span>
+                              </div>
+                            </div>
+                          ),
+                        },
+                        {
+                          title: 'Tổng nhân sự',
+                          dataIndex: 'totalStaff',
+                          key: 'totalStaff',
+                          align: 'center',
+                          render: (total: number) => (
+                            <span className="font-mono font-bold text-slate-800">{total}</span>
+                          ),
+                        },
+                        {
+                          title: '3 Trạng thái nộp phiếu (US-03)',
+                          key: 'statusBreakdown',
+                          render: (_: unknown, record: DeptProgressItem) => (
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className={`px-2 py-0.5 rounded text-xs font-semibold ${
+                                  record.notStarted > 0
+                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                    : 'bg-slate-50 text-slate-400'
+                                }`}
+                              >
+                                Chưa làm: {record.notStarted}
+                              </span>
+                              <span className="text-slate-300">→</span>
+                              <span
+                                className={`px-2 py-0.5 rounded text-xs font-semibold ${
+                                  record.selfSubmitted > 0
+                                    ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                    : 'bg-slate-50 text-slate-400'
+                                }`}
+                              >
+                                Đã tự chấm: {record.selfSubmitted}
+                              </span>
+                              <span className="text-slate-300">→</span>
+                              <span
+                                className={`px-2 py-0.5 rounded text-xs font-semibold ${
+                                  record.managerReviewed > 0
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : 'bg-slate-50 text-slate-400'
+                                }`}
+                              >
+                                QL đã chấm: {record.managerReviewed}
+                              </span>
+                            </div>
+                          ),
+                        },
+                        {
+                          title: 'Tỷ lệ nộp bài',
+                          key: 'rate',
+                          width: 220,
+                          render: (_: unknown, record: DeptProgressItem) => {
+                            const percent = record.submissionRate;
+                            const color =
+                              percent >= 80 ? '#10b981' : percent >= 50 ? '#f59e0b' : '#ef4444';
+                            return (
+                              <div className="space-y-1">
+                                <div className="flex justify-between items-center text-xs">
+                                  <span className="font-mono font-bold" style={{ color }}>
+                                    {percent}%
+                                  </span>
+                                  <Tag color={record.statusColor} className="text-[10px] font-semibold">
+                                    {record.statusTag}
+                                  </Tag>
+                                </div>
+                                <Progress percent={percent} strokeColor={color} size="small" showInfo={false} />
+                              </div>
+                            );
+                          },
+                        },
+                        {
+                          title: 'Thao tác',
+                          key: 'action',
+                          align: 'center',
+                          render: (_: unknown, record: DeptProgressItem) => (
+                            <div className="flex items-center justify-center gap-1.5">
+                              <Button
+                                size="small"
+                                icon={<Eye className="w-3.5 h-3.5 text-blue-600" />}
+                                onClick={() => handleOpenDeptStaffDrawer(record)}
+                                className="rounded-lg text-xs font-medium"
+                              >
+                                Xem danh sách
+                              </Button>
+
+                              <Popconfirm
+                                title={`Đôn đốc nộp bài phòng ${record.name}?`}
+                                description="Hệ thống sẽ gửi thông báo nhắc nhở tới Trưởng phòng và các nhân viên chưa nộp bài."
+                                okText="Đôn đốc"
+                                cancelText="Hủy"
+                                onConfirm={() => selectedPeriodId && handleRemind(selectedPeriodId, record.id)}
+                              >
+                                <Tooltip title="Gửi nhắc nhở đôn đốc phòng ban này">
+                                  <Button
+                                    size="small"
+                                    type="text"
+                                    loading={remindingDeptId === record.id}
+                                    icon={<Bell className="w-3.5 h-3.5 text-amber-600" />}
+                                    className="rounded-lg hover:bg-amber-50"
+                                  />
+                                </Tooltip>
+                              </Popconfirm>
+                            </div>
                           ),
                         },
                       ]}
@@ -4133,6 +5373,327 @@ export default function PMSDashboard() {
           </div>
         </div>
       </Modal>
+
+      {/* ========================================================
+          MODAL: KHỞI TẠO / CHỈNH SỬA KỲ ĐÁNH GIÁ (US-03.1)
+          ======================================================== */}
+      <Modal
+        title={
+          <div className="flex items-center gap-2 text-slate-800">
+            <Calendar className="w-5 h-5 text-indigo-600" />
+            {editingPeriod ? 'Chỉnh sửa & Gia hạn kỳ đánh giá' : 'Khởi tạo kỳ đánh giá mới (US-03.1)'}
+          </div>
+        }
+        open={periodModalOpen}
+        onOk={handleSavePeriod}
+        onCancel={() => setPeriodModalOpen(false)}
+        confirmLoading={savingPeriod}
+        okText={editingPeriod ? 'Lưu thay đổi' : 'Khởi tạo kỳ'}
+        cancelText="Hủy"
+        width={680}
+      >
+        <div className="space-y-4 my-2">
+          {/* Quick Presets Buttons (Only when creating new period) */}
+          {!editingPeriod && (
+            <div className="p-3 bg-indigo-50/60 rounded-xl border border-indigo-100 space-y-2">
+              <div className="text-xs font-bold text-indigo-900 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                Mẫu thiết lập nhanh chu kỳ đánh giá chuẩn (Presets):
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="small"
+                  className="rounded-lg text-xs font-medium"
+                  onClick={() => handleApplyPeriodPreset('this_month')}
+                >
+                  📅 Tháng này
+                </Button>
+                <Button
+                  size="small"
+                  className="rounded-lg text-xs font-medium"
+                  onClick={() => handleApplyPeriodPreset('next_month')}
+                >
+                  📅 Tháng tới
+                </Button>
+                <Button
+                  size="small"
+                  className="rounded-lg text-xs font-medium"
+                  onClick={() => handleApplyPeriodPreset('this_quarter')}
+                >
+                  📊 Quý này
+                </Button>
+                <Button
+                  size="small"
+                  className="rounded-lg text-xs font-medium"
+                  onClick={() => handleApplyPeriodPreset('half_year')}
+                >
+                  🌓 6 Tháng (Bán niên)
+                </Button>
+                <Button
+                  size="small"
+                  className="rounded-lg text-xs font-medium"
+                  onClick={() => handleApplyPeriodPreset('full_year')}
+                >
+                  🌟 Tổng kết Năm
+                </Button>
+              </div>
+            </div>
+          )}
+
+          <Form form={periodForm} layout="vertical">
+            <Form.Item
+              name="name"
+              label={<span className="text-xs font-bold text-slate-700">Tên kỳ đánh giá</span>}
+              rules={[{ required: true, message: 'Vui lòng nhập tên kỳ đánh giá!' }]}
+            >
+              <Input
+                placeholder="VD: Kỳ đánh giá hiệu suất Tháng 11/2026, Quý 4/2026..."
+                className="h-10 rounded-xl text-sm"
+              />
+            </Form.Item>
+
+            <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
+              <div className="text-xs font-bold text-slate-700 flex items-center justify-between">
+                <span>Cấu hình 4 mốc thời hạn (Timeline):</span>
+                <span className="text-[11px] text-indigo-600 font-normal">
+                  Ràng buộc: Ngày mở &lt; Hạn tự chấm &lt; Hạn QL duyệt &le; Ngày kết thúc
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Form.Item
+                  name="startDate"
+                  label={<span className="text-xs font-semibold text-slate-600">1. Ngày mở kỳ (Start Date)</span>}
+                  rules={[{ required: true, message: 'Chọn ngày mở kỳ!' }]}
+                >
+                  <Input type="date" className="h-10 rounded-xl text-xs font-mono" />
+                </Form.Item>
+
+                <Form.Item
+                  name="selfReviewDeadline"
+                  label={
+                    <span className="text-xs font-semibold text-blue-700">
+                      2. Hạn chót Nhân viên tự đánh giá
+                    </span>
+                  }
+                  rules={[{ required: true, message: 'Chọn hạn chót tự đánh giá!' }]}
+                >
+                  <Input type="date" className="h-10 rounded-xl text-xs font-mono border-blue-200" />
+                </Form.Item>
+
+                <Form.Item
+                  name="managerReviewDeadline"
+                  label={
+                    <span className="text-xs font-semibold text-indigo-700">
+                      3. Hạn chót Trưởng bộ phận duyệt
+                    </span>
+                  }
+                  rules={[{ required: true, message: 'Chọn hạn chót QL duyệt!' }]}
+                >
+                  <Input type="date" className="h-10 rounded-xl text-xs font-mono border-indigo-200" />
+                </Form.Item>
+
+                <Form.Item
+                  name="endDate"
+                  label={<span className="text-xs font-semibold text-slate-600">4. Ngày kết thúc kỳ (End Date)</span>}
+                  rules={[{ required: true, message: 'Chọn ngày kết thúc!' }]}
+                >
+                  <Input type="date" className="h-10 rounded-xl text-xs font-mono" />
+                </Form.Item>
+              </div>
+            </div>
+
+            <Form.Item
+              name="status"
+              label={<span className="text-xs font-bold text-slate-700">Trạng thái khởi tạo</span>}
+              rules={[{ required: true, message: 'Chọn trạng thái!' }]}
+            >
+              <Select
+                className="h-10 rounded-xl text-xs"
+                options={[
+                  { value: 'OPEN', label: 'Đang mở (OPEN) - Cho phép nhân sự bắt đầu làm bài' },
+                  { value: 'DRAFT', label: 'Bản nháp (DRAFT) - Đang chuẩn bị, chưa mở phát động' },
+                  { value: 'REVIEWING', label: 'Đang chấm điểm (REVIEWING) - Giai đoạn quản lý đánh giá' },
+                  { value: 'CLOSED', label: 'Đã đóng / Khóa sổ (CLOSED) - Khóa toàn bộ dữ liệu' },
+                ]}
+              />
+            </Form.Item>
+          </Form>
+        </div>
+      </Modal>
+
+      {/* ========================================================
+          DRAWER: DANH SÁCH NHÂN SỰ PHÒNG BAN (US-03.4)
+          ======================================================== */}
+      <Drawer
+        title={
+          selectedDeptStaffList ? (
+            <div className="flex items-center gap-2">
+              <Building2 className="w-5 h-5 text-indigo-600" />
+              <div>
+                <div className="font-bold text-slate-900 text-sm">
+                  {selectedDeptStaffList.name} ({selectedDeptStaffList.code})
+                </div>
+                <div className="text-xs font-normal text-slate-500">
+                  Trưởng phòng: <strong>{selectedDeptStaffList.headName}</strong> • {selectedDeptStaffList.totalStaff} nhân sự
+                </div>
+              </div>
+            </div>
+          ) : (
+            'Danh sách tiến độ nhân sự phòng ban'
+          )
+        }
+        placement="right"
+        width={720}
+        onClose={() => setDeptStaffDrawerOpen(false)}
+        open={deptStaffDrawerOpen}
+        extra={
+          selectedDeptStaffList && selectedPeriodId && (
+            <Popconfirm
+              title={`Đôn đốc toàn bộ nhân sự chưa nộp phòng ${selectedDeptStaffList.name}?`}
+              description="Hệ thống sẽ gửi thông báo nhắc nhở tới Trưởng phòng và các nhân viên chưa nộp bài."
+              okText="Đôn đốc"
+              cancelText="Hủy"
+              onConfirm={() => handleRemind(selectedPeriodId, selectedDeptStaffList.id)}
+            >
+              <Button
+                type="primary"
+                size="small"
+                loading={remindingDeptId === selectedDeptStaffList.id}
+                icon={<Bell className="w-3.5 h-3.5" />}
+                className="rounded-lg bg-amber-500 text-xs font-semibold"
+              >
+                Đôn đốc phòng này
+              </Button>
+            </Popconfirm>
+          )
+        }
+      >
+        {selectedDeptStaffList && (
+          <div className="space-y-4">
+            {/* Quick Summary Cards */}
+            <div className="grid grid-cols-3 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200 text-center">
+              <div>
+                <div className="text-[11px] text-slate-500 font-bold uppercase">Chưa làm</div>
+                <div className="font-mono font-black text-xl text-amber-600">
+                  {selectedDeptStaffList.notStarted}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500 font-bold uppercase">Đã tự chấm</div>
+                <div className="font-mono font-black text-xl text-blue-600">
+                  {selectedDeptStaffList.selfSubmitted}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500 font-bold uppercase">QL đã chấm</div>
+                <div className="font-mono font-black text-xl text-emerald-600">
+                  {selectedDeptStaffList.managerReviewed}
+                </div>
+              </div>
+            </div>
+
+            {/* Staff Table */}
+            <Table
+              dataSource={selectedDeptStaffList.staffList.map((s) => ({ ...s, key: s.id }))}
+              pagination={{ pageSize: 10 }}
+              size="small"
+              columns={[
+                {
+                  title: 'Mã & Họ tên nhân sự',
+                  key: 'staff',
+                  render: (_: unknown, record: StaffProgressItem) => (
+                    <div>
+                      <div className="font-bold text-slate-800 text-xs">{record.fullName}</div>
+                      <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono mt-0.5">
+                        <span className="font-bold text-blue-600 bg-blue-50 px-1 rounded border border-blue-200">
+                          {record.code}
+                        </span>
+                        <span>{record.position}</span>
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  title: 'Trạng thái nộp bài',
+                  key: 'status',
+                  render: (_: unknown, record: StaffProgressItem) => {
+                    const statusConfig: Record<string, { label: string; color: string }> = {
+                      NOT_STARTED: { label: 'Chưa làm', color: 'default' },
+                      DRAFT: { label: 'Đang soạn nháp', color: 'warning' },
+                      SELF_SUBMITTED: { label: 'Đã tự chấm', color: 'processing' },
+                      MANAGER_REVIEWED: { label: 'QL đã chấm', color: 'success' },
+                      COMPLETED: { label: 'Hoàn tất', color: 'purple' },
+                    };
+                    const cfg = statusConfig[record.status] || { label: record.status, color: 'default' };
+                    return (
+                      <Tag color={cfg.color} className="text-xs font-semibold">
+                        {cfg.label}
+                      </Tag>
+                    );
+                  },
+                },
+                {
+                  title: 'Điểm tự chấm',
+                  dataIndex: 'selfTotalScore',
+                  key: 'selfScore',
+                  align: 'center',
+                  render: (score: number | null) => (
+                    <span className="font-mono font-semibold text-slate-700">
+                      {score !== null ? `${score.toFixed(1)}` : '—'}
+                    </span>
+                  ),
+                },
+                {
+                  title: 'Điểm QL',
+                  dataIndex: 'managerTotalScore',
+                  key: 'mgrScore',
+                  align: 'center',
+                  render: (score: number | null) => (
+                    <span className="font-mono font-bold text-indigo-700">
+                      {score !== null ? `${score.toFixed(1)}` : '—'}
+                    </span>
+                  ),
+                },
+                {
+                  title: 'Xếp loại',
+                  dataIndex: 'finalGrade',
+                  key: 'grade',
+                  align: 'center',
+                  render: (grade: string | null) =>
+                    grade ? (
+                      <Tag color={grade === 'A' ? 'gold' : grade === 'B' ? 'blue' : grade === 'C' ? 'green' : 'red'}>
+                        Hạng {grade}
+                      </Tag>
+                    ) : (
+                      '—'
+                    ),
+                },
+                {
+                  title: 'Đôn đốc',
+                  key: 'remind',
+                  align: 'center',
+                  render: (_: unknown, record: StaffProgressItem) => {
+                    const isPending = record.status === 'NOT_STARTED' || record.status === 'DRAFT';
+                    if (!isPending || !selectedPeriodId) return null;
+                    return (
+                      <Tooltip title={`Gửi đôn đốc riêng cho ${record.fullName}`}>
+                        <Button
+                          size="small"
+                          type="text"
+                          icon={<Bell className="w-3.5 h-3.5 text-amber-600" />}
+                          onClick={() => handleRemind(selectedPeriodId, undefined, record.id)}
+                          className="hover:bg-amber-50"
+                        />
+                      </Tooltip>
+                    );
+                  },
+                },
+              ]}
+            />
+          </div>
+        )}
+      </Drawer>
 
       {/* ================= FOOTER ================= */}
       <footer className="text-center text-xs text-slate-400 py-6 border-t border-slate-200/80 bg-white/40">
