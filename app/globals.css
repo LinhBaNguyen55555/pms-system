@@ -74,10 +74,12 @@ body {
   text-transform: uppercase !important;
   letter-spacing: 0.04em !important;
   border-bottom: 1px solid #e2e8f0 !important;
+  padding: 12px 14px !important;
 }
 .ant-table-tbody > tr > td {
   border-bottom: 1px solid #f1f5f9 !important;
-  padding: 13px 16px !important;
+  padding: 12px 14px !important;
+  vertical-align: middle !important;
 }
 .ant-table-tbody > tr:hover > td {
   background: rgba(238, 242, 255, 0.45) !important;
