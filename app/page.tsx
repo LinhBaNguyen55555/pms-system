@@ -1740,10 +1740,13 @@ export default function PMSDashboard() {
       ),
     },
     {
-      title: 'Họ và tên',
+      title: <div className="text-center w-full">Họ và tên</div>,
       dataIndex: 'fullName',
       key: 'fullName',
       width: 230,
+      onHeaderCell: () => ({
+        style: { textAlign: 'center' },
+      }),
       render: (name: string, record: Employee) => (
         <div
           className="flex items-center gap-2.5 cursor-pointer group py-1"
@@ -1780,10 +1783,13 @@ export default function PMSDashboard() {
       ),
     },
     {
-      title: 'Phòng ban',
+      title: <div className="text-center w-full">Phòng ban</div>,
       dataIndex: ['department', 'name'],
       key: 'department',
       width: 240,
+      onHeaderCell: () => ({
+        style: { textAlign: 'center' },
+      }),
       render: (deptName: string, record: Employee) => (
         <div className="py-1">
           <div className="flex items-start gap-1.5">
