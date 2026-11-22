@@ -1731,10 +1731,10 @@ export default function PMSDashboard() {
       title: 'Mã NV',
       dataIndex: 'code',
       key: 'code',
-      width: 90,
+      width: 85,
       align: 'center',
       render: (code: string) => (
-        <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-md text-xs font-mono font-bold bg-blue-50 text-blue-700 border border-blue-200/80 shadow-2xs">
+        <span className="inline-flex items-center justify-center px-2 py-1 rounded-md text-xs font-mono font-bold bg-blue-50 text-blue-700 border border-blue-200/80 shadow-2xs whitespace-nowrap">
           {code}
         </span>
       ),
@@ -1744,10 +1744,10 @@ export default function PMSDashboard() {
       dataIndex: 'fullName',
       key: 'fullName',
       width: 220,
-      align: 'left',
+      align: 'center',
       render: (name: string, record: Employee) => (
         <div
-          className="flex items-center gap-2.5 cursor-pointer group py-0.5"
+          className="inline-flex items-center gap-2.5 cursor-pointer group py-1 text-left"
           onClick={() => {
             setViewEmployee(record);
             setDetailDrawerOpen(true);
@@ -1771,11 +1771,11 @@ export default function PMSDashboard() {
               </div>
             )}
           </div>
-          <div className="min-w-0">
-            <div className="font-semibold text-slate-800 text-xs group-hover:text-blue-600 transition-colors truncate">
+          <div className="text-left">
+            <div className="font-semibold text-slate-800 text-xs group-hover:text-blue-600 transition-colors whitespace-nowrap">
               {name}
             </div>
-            <div className="text-[11px] text-slate-400 font-normal truncate">{record.email}</div>
+            <div className="text-[11px] text-slate-400 font-normal whitespace-nowrap">{record.email}</div>
           </div>
         </div>
       ),
@@ -1784,13 +1784,16 @@ export default function PMSDashboard() {
       title: 'Phòng ban',
       dataIndex: ['department', 'name'],
       key: 'department',
-      width: 255,
-      align: 'left',
+      width: 280,
+      align: 'center',
       render: (deptName: string, record: Employee) => (
-        <div className="flex items-center gap-1.5 min-w-0" title={deptName}>
-          <Building className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          <span className="font-medium text-slate-700 text-xs truncate max-w-[185px]">{deptName}</span>
-          <span className="text-[10px] font-mono text-slate-400 shrink-0">({record.department.code})</span>
+        <div className="inline-flex flex-col items-center justify-center py-1 text-center min-w-[240px] max-w-[270px]">
+          <span className="font-semibold text-slate-800 text-xs leading-snug">
+            {deptName}
+          </span>
+          <span className="text-[10px] font-mono text-indigo-600 font-bold bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200/80 inline-block mt-1">
+            {record.department.code}
+          </span>
         </div>
       ),
     },
@@ -1798,10 +1801,10 @@ export default function PMSDashboard() {
       title: 'Chức danh',
       dataIndex: ['position', 'name'],
       key: 'position',
-      width: 180,
+      width: 205,
       align: 'center',
       render: (posName: string) => (
-        <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap text-center">
+        <span className="inline-flex items-center justify-center px-3 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200/90 whitespace-nowrap text-center">
           {posName}
         </span>
       ),
@@ -1815,18 +1818,20 @@ export default function PMSDashboard() {
       render: (manager: Employee['manager'], record: Employee) => {
         if (!manager) {
           return (
-            <span className="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
-              <AlertCircle className="w-3 h-3 text-amber-500 shrink-0" />
+            <span className="inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200 shadow-2xs whitespace-nowrap">
+              <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
               Chưa gán cấp trên
             </span>
           );
         }
         return (
-          <div className="inline-flex items-center gap-1.5 py-0.5 text-left">
-            <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+          <div className="inline-flex items-center gap-2 py-0.5 text-left">
+            <div className="w-6 h-6 rounded-lg bg-amber-50 border border-amber-200/80 flex items-center justify-center shrink-0">
+              <Crown className="w-3.5 h-3.5 text-amber-600" />
+            </div>
             <div className="min-w-0">
-              <span className="font-medium text-slate-700 text-xs truncate max-w-[110px] inline-block align-bottom">{manager.fullName}</span>
-              <span className="text-[10px] font-mono text-slate-400 ml-1">({manager.code})</span>
+              <span className="font-semibold text-slate-800 text-xs block whitespace-nowrap">{manager.fullName}</span>
+              <span className="text-[10px] font-mono text-slate-400 block">({manager.code})</span>
             </div>
             {record.subordinateCount && record.subordinateCount > 0 ? (
               <Badge count={`+${record.subordinateCount}`} style={{ backgroundColor: '#4f46e5' }} />
@@ -1839,7 +1844,7 @@ export default function PMSDashboard() {
       title: 'Vai trò',
       dataIndex: 'role',
       key: 'role',
-      width: 120,
+      width: 115,
       align: 'center',
       render: (role: string) => {
         const isHr = role === 'HR';
@@ -1867,10 +1872,10 @@ export default function PMSDashboard() {
     {
       title: 'Thao tác',
       key: 'action',
-      width: 130,
+      width: 110,
       align: 'center',
       render: (_: unknown, record: Employee) => (
-        <Space size="small">
+        <Space size={2}>
           <Tooltip title="Xem chi tiết hồ sơ">
             <Button
               type="text"
@@ -2188,7 +2193,7 @@ export default function PMSDashboard() {
   // ==========================================
   return (
     <div className="min-h-screen bg-slate-50/70 text-slate-800 relative selection:bg-blue-500 selection:text-white">
-      <div className="fixed top-0 left-1/2 -translate-x-1/2 w-full max-w-7xl h-64 bg-gradient-to-b from-blue-100/40 via-indigo-50/20 to-transparent blur-2xl pointer-events-none" />
+      <div className="fixed top-0 left-1/2 -translate-x-1/2 w-full max-w-[1400px] h-64 bg-gradient-to-b from-blue-100/40 via-indigo-50/20 to-transparent blur-2xl pointer-events-none" />
 
       {/* ================= HEADER ================= */}
       <header className="sticky top-0 z-40 glass-panel border-b border-slate-200/80 px-6 h-[68px] flex items-center justify-between shadow-xs">
@@ -2346,7 +2351,7 @@ export default function PMSDashboard() {
       </header>
 
       {/* ================= MAIN CONTENT ================= */}
-      <main className="p-6 max-w-7xl mx-auto space-y-6">
+      <main className="p-6 max-w-[1400px] mx-auto space-y-6">
         {/* ========================================================
             VIEW FOR EMPLOYEE ROLE (NHÂN VIÊN)
             ======================================================== */}
@@ -2955,7 +2960,6 @@ export default function PMSDashboard() {
                     columns={employeeColumns}
                     dataSource={filteredEmployees.map((emp) => ({ ...emp, key: emp.id }))}
                     loading={loading}
-                    tableLayout="fixed"
                     pagination={{
                       pageSize: 10,
                       showTotal: (total) => `Tổng số ${total} nhân sự`,
