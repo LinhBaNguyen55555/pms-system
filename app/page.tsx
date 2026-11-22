@@ -1731,10 +1731,10 @@ export default function PMSDashboard() {
       title: 'Mã NV',
       dataIndex: 'code',
       key: 'code',
-      width: 100,
+      width: 110,
       align: 'center',
       render: (code: string) => (
-        <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-blue-50/80 text-blue-700 border border-blue-200 shadow-2xs">
+        <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-blue-50/90 text-blue-700 border border-blue-200 shadow-2xs">
           {code}
         </span>
       ),
@@ -1743,10 +1743,11 @@ export default function PMSDashboard() {
       title: 'Họ và tên',
       dataIndex: 'fullName',
       key: 'fullName',
-      width: 220,
+      width: 230,
+      align: 'center',
       render: (name: string, record: Employee) => (
         <div
-          className="flex items-center gap-3 cursor-pointer group py-0.5"
+          className="inline-flex items-center gap-3 cursor-pointer group py-0.5 text-left max-w-full"
           onClick={() => {
             setViewEmployee(record);
             setDetailDrawerOpen(true);
@@ -1783,16 +1784,17 @@ export default function PMSDashboard() {
       title: 'Phòng ban',
       dataIndex: ['department', 'name'],
       key: 'department',
-      width: 230,
+      width: 250,
+      align: 'center',
       render: (deptName: string, record: Employee) => (
-        <div className="flex items-start gap-2 py-0.5">
-          <Building className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-          <div className="leading-snug min-w-0">
-            <span className="font-medium text-slate-800 text-xs block">{deptName}</span>
-            <span className="text-[10px] font-mono text-indigo-600 font-semibold bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100 inline-block mt-0.5">
-              {record.department.code}
-            </span>
-          </div>
+        <div className="inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-lg bg-slate-50 border border-slate-200/80 max-w-full text-center">
+          <Building className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <span className="font-medium text-slate-800 text-xs truncate max-w-[170px]" title={deptName}>
+            {deptName}
+          </span>
+          <span className="text-[10px] font-mono font-bold text-indigo-700 bg-indigo-50/90 px-1.5 py-0.2 rounded border border-indigo-200/70 shrink-0">
+            {record.department.code}
+          </span>
         </div>
       ),
     },
@@ -1800,9 +1802,10 @@ export default function PMSDashboard() {
       title: 'Chức danh',
       dataIndex: ['position', 'name'],
       key: 'position',
-      width: 190,
+      width: 210,
+      align: 'center',
       render: (posName: string) => (
-        <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100/90 text-slate-700 border border-slate-200/90 leading-tight">
+        <span className="inline-flex items-center justify-center px-3 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200/90 leading-tight text-center max-w-full">
           {posName}
         </span>
       ),
@@ -1811,24 +1814,25 @@ export default function PMSDashboard() {
       title: 'Quản lý trực tiếp',
       dataIndex: 'manager',
       key: 'manager',
-      width: 200,
+      width: 210,
+      align: 'center',
       render: (manager: Employee['manager'], record: Employee) => {
         if (!manager) {
           return (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200 shadow-2xs">
+            <span className="inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200 shadow-2xs">
               <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
               Chưa gán cấp trên
             </span>
           );
         }
         return (
-          <div className="flex items-center gap-2 py-0.5">
+          <div className="inline-flex items-center justify-center gap-2 py-0.5 text-left max-w-full">
             <div className="w-6 h-6 rounded-lg bg-amber-50 border border-amber-200/80 flex items-center justify-center shrink-0">
               <Crown className="w-3.5 h-3.5 text-amber-600" />
             </div>
             <div className="min-w-0">
               <span className="font-semibold text-slate-800 text-xs block truncate">{manager.fullName}</span>
-              <span className="text-[10px] font-mono text-slate-400 block">{manager.code}</span>
+              <span className="text-[10px] font-mono text-slate-400 block">({manager.code})</span>
             </div>
             {record.subordinateCount && record.subordinateCount > 0 ? (
               <Badge count={`+${record.subordinateCount}`} style={{ backgroundColor: '#4f46e5' }} />
@@ -1841,14 +1845,14 @@ export default function PMSDashboard() {
       title: 'Vai trò',
       dataIndex: 'role',
       key: 'role',
-      width: 130,
+      width: 140,
       align: 'center',
       render: (role: string) => {
         const isHr = role === 'HR';
         const isMgr = role === 'MANAGER';
         return (
           <span
-            className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border shadow-2xs ${
+            className={`inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border shadow-2xs ${
               isHr
                 ? 'bg-rose-50 text-rose-700 border-rose-200'
                 : isMgr
@@ -2963,7 +2967,7 @@ export default function PMSDashboard() {
                       showTotal: (total) => `Tổng số ${total} nhân sự`,
                       showSizeChanger: true,
                     }}
-                    scroll={{ x: 1200 }}
+                    scroll={{ x: 1290 }}
                     size="middle"
                   />
                 </motion.div>
