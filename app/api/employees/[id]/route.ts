@@ -1,14 +1,25 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { hashPassword } from '@/lib/auth';
+import { hashPassword, getSession } from '@/lib/auth';
 
 export async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+
     const { id } = await params;
     const empId = parseInt(id, 10);
+
+    // Only HR or the employee themselves can update profile
+    if (session.role !== 'HR' && session.employeeId !== empId) {
+      return NextResponse.json({ error: 'Không có quyền chỉnh sửa hồ sơ nhân sự này' }, { status: 403 });
+    }
+
     const data = await req.json();
     const {
       code,
@@ -120,6 +131,11 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSession();
+    if (!session || session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ phòng Nhân sự (HR) mới có quyền xóa nhân sự' }, { status: 403 });
+    }
+
     const { id } = await params;
     const empId = parseInt(id, 10);
 

@@ -1,10 +1,15 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { hashPassword } from '@/lib/auth';
+import { hashPassword, getSession } from '@/lib/auth';
 import type { Prisma } from '@prisma/client';
 
 export async function GET(req: Request) {
   try {
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+
     const { searchParams } = new URL(req.url);
     const search = searchParams.get('search')?.trim() || '';
     const departmentId = searchParams.get('departmentId');
@@ -90,6 +95,11 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const session = await getSession();
+    if (!session || session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ phòng Nhân sự (HR) mới có quyền tạo mới hồ sơ nhân sự' }, { status: 403 });
+    }
+
     const data = await req.json();
     const {
       code,

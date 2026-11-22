@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import * as XLSX from 'xlsx';
 import { prisma } from '@/lib/prisma';
-import { hashPassword } from '@/lib/auth';
+import { hashPassword, getSession } from '@/lib/auth';
 
 interface ExcelEmployeeRow {
   'Mã NV (*)'?: string | number;
@@ -34,6 +34,11 @@ interface ExcelEmployeeRow {
 
 export async function POST(req: Request) {
   try {
+    const session = await getSession();
+    if (!session || session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ phòng Nhân sự (HR) mới có quyền import nhân sự' }, { status: 403 });
+    }
+
     const formData = await req.formData();
     const file = formData.get('file') as File;
 

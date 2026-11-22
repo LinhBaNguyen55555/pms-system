@@ -2035,11 +2035,7 @@ export default function PMSDashboard() {
             </h1>
 
             <p className="gsap-hero-sub text-slate-600 text-sm sm:text-base mt-4 leading-relaxed font-normal">
-              Quy chuẩn hóa toàn diện 14 phòng ban, định tuyến phê duyệt KPI trực tiếp qua{' '}
-              <code className="text-blue-700 font-mono text-xs px-2 py-0.5 rounded-md bg-blue-100/70 border border-blue-200 font-semibold">
-                managerId
-              </code>
-              , chấm điểm đối chiếu 3 cột song song và bảo mật xác thực chuẩn RBAC JWT.
+              Nền tảng quản trị mục tiêu, đánh giá và xếp loại hiệu suất nhân sự toàn diện. Tối ưu quy trình xét duyệt minh bạch, chuẩn hóa tiêu chí đánh giá và thúc đẩy năng lực phát triển đội ngũ doanh nghiệp.
             </p>
 
             <div className="grid grid-cols-2 gap-4 mt-8">
@@ -2065,7 +2061,7 @@ export default function PMSDashboard() {
                 </div>
                 <div className="text-2xl font-black text-slate-900">3 nhóm vai trò</div>
                 <div className="text-[11px] text-indigo-600 font-semibold flex items-center gap-1 mt-1.5">
-                  <Fingerprint className="w-3.5 h-3.5" /> Mã định danh JWT HS256
+                  <Fingerprint className="w-3.5 h-3.5" /> Bảo mật tài khoản doanh nghiệp
                 </div>
               </div>
             </div>
@@ -2099,7 +2095,7 @@ export default function PMSDashboard() {
               </p>
             </div>
 
-            <Form form={loginForm} layout="vertical" onFinish={handleLogin}>
+            <Form form={loginForm} layout="vertical" onFinish={handleLogin} autoComplete="off">
               <Form.Item
                 name="username"
                 label={<span className="text-xs font-bold text-slate-700">Tên đăng nhập / Mã nhân viên</span>}
@@ -2109,6 +2105,7 @@ export default function PMSDashboard() {
                   prefix={<Users className="w-4 h-4 text-slate-400 mr-1.5" />}
                   placeholder="VD: hr_council, mgr_it, emp_nv0001..."
                   className="h-11 rounded-xl text-sm"
+                  autoComplete="username"
                 />
               </Form.Item>
 
@@ -2121,6 +2118,7 @@ export default function PMSDashboard() {
                   prefix={<Lock className="w-4 h-4 text-slate-400 mr-1.5" />}
                   placeholder="Nhập mật khẩu..."
                   className="h-11 rounded-xl text-sm"
+                  autoComplete="current-password"
                 />
               </Form.Item>
 
@@ -2139,7 +2137,7 @@ export default function PMSDashboard() {
             <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
               <span className="flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                Hệ thống xác thực JWT bảo mật
+                Hệ thống bảo mật xác thực chuẩn hóa
               </span>
               <span>Phiên bản Enterprise</span>
             </div>

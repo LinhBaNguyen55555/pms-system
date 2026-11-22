@@ -1,9 +1,15 @@
 import { NextResponse } from 'next/server';
 import * as XLSX from 'xlsx';
 import { prisma } from '@/lib/prisma';
+import { getSession } from '@/lib/auth';
 
 export async function GET() {
   try {
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+
     const [departments, positions] = await Promise.all([
       prisma.department.findMany({ orderBy: { id: 'asc' } }),
       prisma.position.findMany({ orderBy: { id: 'asc' } }),

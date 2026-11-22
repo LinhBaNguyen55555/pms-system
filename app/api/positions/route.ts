@@ -1,8 +1,14 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getSession } from '@/lib/auth';
 
 export async function GET() {
   try {
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+
     const positions = await prisma.position.findMany({
       include: {
         _count: {
@@ -29,6 +35,11 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const session = await getSession();
+    if (!session || session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ phòng Nhân sự (HR) mới có quyền tạo chức danh' }, { status: 403 });
+    }
+
     const { name, code } = await req.json();
 
     if (!name || !code) {

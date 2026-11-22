@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
+import { getSession } from '@/lib/auth';
 
 export async function GET(request: NextRequest) {
   try {
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+
     const filePath = path.join(process.cwd(), 'TAI_LIEU_KY_THUAT_HE_THONG_PMS.md');
 
     if (!fs.existsSync(filePath)) {

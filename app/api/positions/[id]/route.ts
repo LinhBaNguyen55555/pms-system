@@ -1,11 +1,17 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getSession } from '@/lib/auth';
 
 export async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSession();
+    if (!session || session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ phòng Nhân sự (HR) mới có quyền sửa chức danh' }, { status: 403 });
+    }
+
     const { id } = await params;
     const posId = parseInt(id, 10);
     const { name, code } = await req.json();
@@ -48,6 +54,11 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSession();
+    if (!session || session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ phòng Nhân sự (HR) mới có quyền xóa chức danh' }, { status: 403 });
+    }
+
     const { id } = await params;
     const posId = parseInt(id, 10);
 
