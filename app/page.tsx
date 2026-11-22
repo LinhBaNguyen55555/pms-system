@@ -1731,9 +1731,10 @@ export default function PMSDashboard() {
       title: 'Mã NV',
       dataIndex: 'code',
       key: 'code',
-      width: 110,
+      width: 100,
+      align: 'center',
       render: (code: string) => (
-        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-blue-50 text-blue-700 border border-blue-200/80 shadow-xs">
+        <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-blue-50/80 text-blue-700 border border-blue-200 shadow-2xs">
           {code}
         </span>
       ),
@@ -1742,15 +1743,16 @@ export default function PMSDashboard() {
       title: 'Họ và tên',
       dataIndex: 'fullName',
       key: 'fullName',
+      width: 220,
       render: (name: string, record: Employee) => (
         <div
-          className="flex items-center gap-3 cursor-pointer group"
+          className="flex items-center gap-3 cursor-pointer group py-0.5"
           onClick={() => {
             setViewEmployee(record);
             setDetailDrawerOpen(true);
           }}
         >
-          <div className="relative">
+          <div className="relative shrink-0">
             <div
               className={`w-9 h-9 rounded-xl flex items-center justify-center text-white font-bold text-sm shadow-sm transition-transform duration-200 group-hover:scale-105 ${
                 record.role === 'HR'
@@ -1768,11 +1770,11 @@ export default function PMSDashboard() {
               </div>
             )}
           </div>
-          <div>
-            <div className="font-semibold text-slate-800 group-hover:text-blue-600 transition-colors">
+          <div className="min-w-0">
+            <div className="font-semibold text-slate-800 text-sm group-hover:text-blue-600 transition-colors truncate">
               {name}
             </div>
-            <div className="text-xs text-slate-400 font-normal">{record.email}</div>
+            <div className="text-xs text-slate-400 font-normal truncate">{record.email}</div>
           </div>
         </div>
       ),
@@ -1781,11 +1783,16 @@ export default function PMSDashboard() {
       title: 'Phòng ban',
       dataIndex: ['department', 'name'],
       key: 'department',
+      width: 230,
       render: (deptName: string, record: Employee) => (
-        <div className="flex items-center gap-1.5">
-          <Building className="w-3.5 h-3.5 text-slate-400" />
-          <span className="font-medium text-slate-700 text-xs">{deptName}</span>
-          <span className="text-[10px] font-mono text-slate-400">({record.department.code})</span>
+        <div className="flex items-start gap-2 py-0.5">
+          <Building className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+          <div className="leading-snug min-w-0">
+            <span className="font-medium text-slate-800 text-xs block">{deptName}</span>
+            <span className="text-[10px] font-mono text-indigo-600 font-semibold bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100 inline-block mt-0.5">
+              {record.department.code}
+            </span>
+          </div>
         </div>
       ),
     },
@@ -1793,31 +1800,35 @@ export default function PMSDashboard() {
       title: 'Chức danh',
       dataIndex: ['position', 'name'],
       key: 'position',
+      width: 190,
       render: (posName: string) => (
-        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">
+        <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100/90 text-slate-700 border border-slate-200/90 leading-tight">
           {posName}
         </span>
       ),
     },
     {
-      title: 'Quản lý trực tiếp (managerId)',
+      title: 'Quản lý trực tiếp',
       dataIndex: 'manager',
       key: 'manager',
+      width: 200,
       render: (manager: Employee['manager'], record: Employee) => {
         if (!manager) {
           return (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
-              <AlertCircle className="w-3 h-3 text-amber-500" />
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200 shadow-2xs">
+              <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
               Chưa gán cấp trên
             </span>
           );
         }
         return (
-          <div className="flex items-center gap-1.5">
-            <Crown className="w-3.5 h-3.5 text-amber-500" />
-            <div>
-              <span className="font-medium text-slate-700 text-xs">{manager.fullName}</span>
-              <span className="text-[10px] font-mono text-slate-400 ml-1">({manager.code})</span>
+          <div className="flex items-center gap-2 py-0.5">
+            <div className="w-6 h-6 rounded-lg bg-amber-50 border border-amber-200/80 flex items-center justify-center shrink-0">
+              <Crown className="w-3.5 h-3.5 text-amber-600" />
+            </div>
+            <div className="min-w-0">
+              <span className="font-semibold text-slate-800 text-xs block truncate">{manager.fullName}</span>
+              <span className="text-[10px] font-mono text-slate-400 block">{manager.code}</span>
             </div>
             {record.subordinateCount && record.subordinateCount > 0 ? (
               <Badge count={`+${record.subordinateCount}`} style={{ backgroundColor: '#4f46e5' }} />
@@ -1827,16 +1838,17 @@ export default function PMSDashboard() {
       },
     },
     {
-      title: 'Vai trò (RBAC)',
+      title: 'Vai trò',
       dataIndex: 'role',
       key: 'role',
-      width: 140,
+      width: 130,
+      align: 'center',
       render: (role: string) => {
         const isHr = role === 'HR';
         const isMgr = role === 'MANAGER';
         return (
           <span
-            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+            className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border shadow-2xs ${
               isHr
                 ? 'bg-rose-50 text-rose-700 border-rose-200'
                 : isMgr
@@ -1859,6 +1871,7 @@ export default function PMSDashboard() {
       key: 'action',
       width: 140,
       align: 'center',
+      fixed: 'right',
       render: (_: unknown, record: Employee) => (
         <Space size="small">
           <Tooltip title="Xem chi tiết hồ sơ">
@@ -2950,7 +2963,7 @@ export default function PMSDashboard() {
                       showTotal: (total) => `Tổng số ${total} nhân sự`,
                       showSizeChanger: true,
                     }}
-                    scroll={{ x: 1000 }}
+                    scroll={{ x: 1200 }}
                     size="middle"
                   />
                 </motion.div>
