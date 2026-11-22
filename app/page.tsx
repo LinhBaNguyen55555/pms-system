@@ -366,13 +366,13 @@ function ConstellationBackground() {
     if (!ctx) return;
 
     let animationFrameId: number;
-    let width = (canvas.width = canvas.offsetWidth);
-    let height = (canvas.height = canvas.offsetHeight);
+    let width = (canvas.width = canvas.offsetWidth || (typeof window !== 'undefined' ? window.innerWidth : 800));
+    let height = (canvas.height = canvas.offsetHeight || (typeof window !== 'undefined' ? window.innerHeight : 600));
 
     const handleResize = () => {
       if (!canvas) return;
-      width = canvas.width = canvas.offsetWidth;
-      height = canvas.height = canvas.offsetHeight;
+      width = canvas.width = canvas.offsetWidth || window.innerWidth || 800;
+      height = canvas.height = canvas.offsetHeight || window.innerHeight || 600;
     };
     window.addEventListener('resize', handleResize);
 
@@ -393,8 +393,8 @@ function ConstellationBackground() {
     ];
 
     const nodes = Array.from({ length: numNodes }, () => ({
-      x: Math.random() * width,
-      y: Math.random() * height,
+      x: Math.random() * (width || 800),
+      y: Math.random() * (height || 600),
       vx: (Math.random() - 0.5) * 0.5,
       vy: (Math.random() - 0.5) * 0.5,
       radius: Math.random() * 2.5 + 1.5,
@@ -402,6 +402,10 @@ function ConstellationBackground() {
     }));
 
     const render = () => {
+      if (width <= 0 || height <= 0) {
+        animationFrameId = requestAnimationFrame(render);
+        return;
+      }
       ctx.clearRect(0, 0, width, height);
 
       for (let i = 0; i < nodes.length; i++) {
@@ -427,13 +431,15 @@ function ConstellationBackground() {
           ctx.stroke();
         }
 
+        const innerR = Math.max(0.1, node.radius * 0.1);
+        const outerR = Math.max(innerR + 0.5, node.radius * 1.5);
         const grad = ctx.createRadialGradient(
           node.x - node.radius * 0.35,
           node.y - node.radius * 0.35,
-          node.radius * 0.1,
+          innerR,
           node.x,
           node.y,
-          node.radius * 1.5
+          outerR
         );
         grad.addColorStop(0, '#ffffff');
         grad.addColorStop(0.4, node.color + '0.9)');
@@ -759,63 +765,70 @@ export default function PMSDashboard() {
   // GSAP Entrance & Floating Animation for Login Hero Showcase
   useEffect(() => {
     if (session) return;
-    const ctx = gsap.context(() => {
-      gsap.from('.gsap-hero-title', {
-        opacity: 0,
-        y: 25,
-        duration: 0.9,
-        ease: 'power3.out',
-      });
-      gsap.from('.gsap-hero-sub', {
-        opacity: 0,
-        y: 20,
-        duration: 0.8,
-        delay: 0.2,
-        ease: 'power3.out',
-      });
-      gsap.from('.gsap-badge-group', {
-        opacity: 0,
-        y: 15,
-        duration: 0.7,
-        delay: 0.35,
-        ease: 'power3.out',
-      });
-      gsap.from('.gsap-float-card-1', {
-        opacity: 0,
-        scale: 0.85,
-        y: 30,
-        duration: 0.9,
-        delay: 0.5,
-        ease: 'back.out(1.5)',
-      });
-      gsap.from('.gsap-float-card-2', {
-        opacity: 0,
-        scale: 0.85,
-        y: 30,
-        duration: 0.9,
-        delay: 0.65,
-        ease: 'back.out(1.5)',
-      });
+    let ctx: gsap.Context | undefined;
+    try {
+      ctx = gsap.context(() => {
+        gsap.from('.gsap-hero-title', {
+          opacity: 0,
+          y: 25,
+          duration: 0.9,
+          ease: 'power3.out',
+        });
+        gsap.from('.gsap-hero-sub', {
+          opacity: 0,
+          y: 20,
+          duration: 0.8,
+          delay: 0.2,
+          ease: 'power3.out',
+        });
+        gsap.from('.gsap-badge-group', {
+          opacity: 0,
+          y: 15,
+          duration: 0.7,
+          delay: 0.35,
+          ease: 'power3.out',
+        });
+        gsap.from('.gsap-float-card-1', {
+          opacity: 0,
+          scale: 0.85,
+          y: 30,
+          duration: 0.9,
+          delay: 0.5,
+          ease: 'back.out(1.5)',
+        });
+        gsap.from('.gsap-float-card-2', {
+          opacity: 0,
+          scale: 0.85,
+          y: 30,
+          duration: 0.9,
+          delay: 0.65,
+          ease: 'back.out(1.5)',
+        });
 
-      // Smooth Infinite Floating
-      gsap.to('.gsap-float-card-1', {
-        y: -12,
-        repeat: -1,
-        yoyo: true,
-        duration: 3.8,
-        ease: 'sine.inOut',
-      });
-      gsap.to('.gsap-float-card-2', {
-        y: 12,
-        repeat: -1,
-        yoyo: true,
-        duration: 4.4,
-        ease: 'sine.inOut',
-        delay: 0.5,
-      });
-    }, heroShowcaseRef);
+        // Smooth Infinite Floating
+        gsap.to('.gsap-float-card-1', {
+          y: -12,
+          repeat: -1,
+          yoyo: true,
+          duration: 3.8,
+          ease: 'sine.inOut',
+        });
+        gsap.to('.gsap-float-card-2', {
+          y: 12,
+          repeat: -1,
+          yoyo: true,
+          duration: 4.4,
+          ease: 'sine.inOut',
+          delay: 0.5,
+        });
+      }, heroShowcaseRef);
+    } catch (e) {
+      console.warn('GSAP animation skipped:', e);
+    }
 
-    return () => ctx.revert();
+    return () => {
+      ctx?.revert();
+    };
   }, [session]);
 
   // Initial Authentication Check
