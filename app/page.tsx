@@ -1674,6 +1674,32 @@ export default function PMSDashboard() {
     });
   }, [periods, periodSearchText, periodStatusFilter]);
 
+  // Current Active Period & Short Name for Header and Forms
+  const currentActivePeriod = useMemo(() => {
+    if (selectedPeriodId) {
+      const found = periods.find((p) => p.id === selectedPeriodId);
+      if (found) return found;
+    }
+    const now = new Date();
+    // Prioritize open period encompassing today
+    const active = periods.find(
+      (p) => p.status === 'OPEN' && new Date(p.startDate) <= now && new Date(p.endDate) >= now
+    );
+    if (active) return active;
+    const anyOpen = periods.find((p) => p.status === 'OPEN');
+    if (anyOpen) return anyOpen;
+    return periods[0] || null;
+  }, [periods, selectedPeriodId]);
+
+  const activePeriodShortName = useMemo(() => {
+    if (!currentActivePeriod) return 'Quý 4 / 2026';
+    const match = currentActivePeriod.name.match(/Quý\s*(\d)\s*[\/\-]?\s*(\d{4})/i);
+    if (match) {
+      return `Quý ${match[1]} / ${match[2]}`;
+    }
+    return currentActivePeriod.name;
+  }, [currentActivePeriod]);
+
   const managerSubordinates = useMemo(() => {
     if (!session?.employeeId) return [];
     return employees.filter((e) => e.managerId === session.employeeId);
@@ -2180,25 +2206,46 @@ export default function PMSDashboard() {
           </div>
 
           <div className="hidden lg:flex items-center">
-            <div className="flex items-center gap-3 px-3.5 py-1.5 rounded-xl bg-slate-50/90 border border-slate-200/80 shadow-2xs backdrop-blur-xs">
-              <div className="flex items-center gap-2 text-xs text-slate-600 font-medium">
-                <Calendar className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Kỳ đánh giá:</span>
-                <span className="font-bold text-slate-900 bg-white px-2 py-0.5 rounded-md border border-slate-200/80 shadow-2xs">
-                  Quý 1 / 2026
-                </span>
+            <Tooltip title={currentActivePeriod?.name || 'Kỳ đánh giá Quý 4 / 2026'}>
+              <div
+                onClick={() => {
+                  if (session.role === 'HR') setActiveTab('periods');
+                }}
+                className={`flex items-center gap-3 px-3.5 py-1.5 rounded-xl bg-slate-50/90 border border-slate-200/80 shadow-2xs backdrop-blur-xs ${
+                  session.role === 'HR' ? 'cursor-pointer hover:bg-indigo-50/50 hover:border-indigo-200 transition-colors' : ''
+                }`}
+              >
+                <div className="flex items-center gap-2 text-xs text-slate-600 font-medium">
+                  <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>Kỳ đánh giá:</span>
+                  <span className="font-bold text-slate-900 bg-white px-2 py-0.5 rounded-md border border-slate-200/80 shadow-2xs">
+                    {activePeriodShortName}
+                  </span>
+                </div>
+                <div className="w-px h-3.5 bg-slate-200" />
+                <div className="flex items-center gap-1.5">
+                  <span className="relative flex h-2 w-2">
+                    <span
+                      className={`animate-ping absolute inline-flex h-full w-full rounded-full ${
+                        currentActivePeriod?.status === 'OPEN' ? 'bg-emerald-400' : 'bg-slate-400'
+                      } opacity-75`}
+                    ></span>
+                    <span
+                      className={`relative inline-flex rounded-full h-2 w-2 ${
+                        currentActivePeriod?.status === 'OPEN' ? 'bg-emerald-500' : 'bg-slate-500'
+                      }`}
+                    ></span>
+                  </span>
+                  <span
+                    className={`text-xs font-semibold ${
+                      currentActivePeriod?.status === 'OPEN' ? 'text-emerald-700' : 'text-slate-600'
+                    }`}
+                  >
+                    {currentActivePeriod?.status === 'OPEN' ? 'Đang diễn ra (Active)' : 'Đã kết thúc'}
+                  </span>
+                </div>
               </div>
-              <div className="w-px h-3.5 bg-slate-200" />
-              <div className="flex items-center gap-1.5">
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                </span>
-                <span className="text-xs font-semibold text-emerald-700">
-                  Đang diễn ra (Active)
-                </span>
-              </div>
-            </div>
+            </Tooltip>
           </div>
         </div>
 
@@ -5172,7 +5219,7 @@ export default function PMSDashboard() {
                   Vị trí áp dụng: {previewTemplate.position.name} ({previewTemplate.position.code})
                 </span>
                 <span className="px-2.5 py-0.5 rounded-full bg-white font-semibold text-indigo-700 border border-slate-200">
-                  Kỳ đánh giá: Quý 1 / 2026
+                  Kỳ đánh giá: {activePeriodShortName}
                 </span>
                 <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
                   Tổng tỷ lệ trọng số: 100%

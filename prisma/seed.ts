@@ -423,16 +423,36 @@ async function main() {
     });
   }
 
-  // 10. Khởi tạo Kỳ đánh giá mẫu Quý 1/2026 (US-03)
+  // 10. Khởi tạo Kỳ đánh giá mẫu (US-03)
+  // Kỳ 1: Quý 1/2026 (Đã kết thúc)
   await prisma.appraisalPeriod.upsert({
     where: { id: 1 },
-    update: {},
+    update: {
+      status: 'CLOSED',
+    },
     create: {
       name: 'Đánh giá Hiệu suất Toàn diện Doanh nghiệp - Quý 1/2026',
       startDate: new Date('2026-03-01'),
       endDate: new Date('2026-03-31'),
       selfReviewDeadline: new Date('2026-03-20T23:59:59'),
       managerReviewDeadline: new Date('2026-03-28T23:59:59'),
+      status: 'CLOSED',
+    },
+  });
+
+  // Kỳ 2: Quý 4/2026 (Kỳ hiện tại đang diễn ra)
+  await prisma.appraisalPeriod.upsert({
+    where: { id: 2 },
+    update: {
+      name: 'Đánh giá Hiệu suất Toàn diện Doanh nghiệp - Quý 4/2026',
+      status: 'OPEN',
+    },
+    create: {
+      name: 'Đánh giá Hiệu suất Toàn diện Doanh nghiệp - Quý 4/2026',
+      startDate: new Date('2026-10-01'),
+      endDate: new Date('2026-12-31'),
+      selfReviewDeadline: new Date('2026-12-20T23:59:59'),
+      managerReviewDeadline: new Date('2026-12-28T23:59:59'),
       status: 'OPEN',
     },
   });
