@@ -77,8 +77,7 @@ body {
 }
 .ant-table-tbody > tr > td {
   border-bottom: 1px solid #f1f5f9 !important;
-  padding: 14px 16px !important;
-  vertical-align: middle !important;
+  padding: 13px 16px !important;
 }
 .ant-table-tbody > tr:hover > td {
   background: rgba(238, 242, 255, 0.45) !important;
