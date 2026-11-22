@@ -680,6 +680,9 @@ export default function PMSDashboard() {
       });
       const data = await res.json();
       if (res.ok) {
+        if (typeof window !== 'undefined') {
+          sessionStorage.setItem('pms_session_active', 'true');
+        }
         confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
         message.success(data.message || 'Đăng nhập thành công!');
         const meRes = await fetch('/api/auth/me');
@@ -699,6 +702,9 @@ export default function PMSDashboard() {
   // Logout Handler
   const handleLogout = async () => {
     try {
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem('pms_session_active');
+      }
       await fetch('/api/auth/logout', { method: 'POST' });
       setSession(null);
       setEmployees([]);
@@ -836,6 +842,17 @@ export default function PMSDashboard() {
     let ignore = false;
 
     async function checkAuthSession() {
+      // Yêu cầu đăng nhập tường minh trong phiên tab trình duyệt hiện tại
+      const isExplicitlyLoggedIn =
+        typeof window !== 'undefined' &&
+        sessionStorage.getItem('pms_session_active') === 'true';
+
+      if (!isExplicitlyLoggedIn) {
+        setSession(null);
+        setLoading(false);
+        return;
+      }
+
       setLoading(true);
       try {
         const sessionRes = await fetch('/api/auth/me');
@@ -848,11 +865,17 @@ export default function PMSDashboard() {
           fetchData();
         } else {
           setSession(null);
+          if (typeof window !== 'undefined') {
+            sessionStorage.removeItem('pms_session_active');
+          }
         }
       } catch (e) {
         if (!ignore) {
           console.error('Session check error:', e);
           setSession(null);
+          if (typeof window !== 'undefined') {
+            sessionStorage.removeItem('pms_session_active');
+          }
         }
       } finally {
         if (!ignore) {
