@@ -33,49 +33,50 @@ model User {
 }
 
 model Department {
-  id          Int        @id @default(autoincrement())
-  name        String
-  code        String     @unique
-  employees   Employee[]
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  id        Int        @id @default(autoincrement())
+  name      String
+  code      String     @unique
+  employees Employee[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
 }
 
 model Position {
-  id          Int                 @id @default(autoincrement())
-  name        String
-  code        String              @unique
-  employees   Employee[]
-  templates   AppraisalTemplate[]
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
+  id        Int                 @id @default(autoincrement())
+  name      String
+  code      String              @unique
+  employees Employee[]
+  templates AppraisalTemplate[]
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
 }
 
 model Employee {
-  id              Int                  @id @default(autoincrement())
-  code            String               @unique // Mã nhân viên (VD: NV0001, HR0001)
-  fullName        String
-  email           String               @unique
-  phone           String?
-  departmentId    Int
-  department      Department           @relation(fields: [departmentId], references: [id])
-  positionId      Int
-  position        Position             @relation(fields: [positionId], references: [id])
-  
+  id           Int        @id @default(autoincrement())
+  code         String     @unique // Mã nhân viên (VD: NV0001, HR0001)
+  fullName     String
+  email        String     @unique
+  phone        String?
+  departmentId Int
+  department   Department @relation(fields: [departmentId], references: [id])
+  positionId   Int
+  position     Position   @relation(fields: [positionId], references: [id])
+
   // Phân cấp Quản lý trực tiếp (managerId)
-  managerId       Int?
-  manager         Employee?            @relation("ManagerSubordinates", fields: [managerId], references: [id])
-  subordinates    Employee[]           @relation("ManagerSubordinates")
-  
-  userId          Int?                 @unique
-  user            User?                @relation(fields: [userId], references: [id])
-  
-  goals           EmployeeGoal[]
+  managerId    Int?
+  manager      Employee?  @relation("ManagerSubordinates", fields: [managerId], references: [id])
+  subordinates Employee[] @relation("ManagerSubordinates")
+
+  userId Int?  @unique
+  user   User? @relation(fields: [userId], references: [id])
+
+  goals           EmployeeGoal[]       @relation("GoalOwner")
+  reviewedGoals   EmployeeGoal[]       @relation("GoalReviewer")
   evaluationForms EvaluationForm[]
   feedbacks       EvaluationFeedback[]
-  
-  createdAt       DateTime             @default(now())
-  updatedAt       DateTime             @updatedAt
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 // ==========================================
@@ -85,9 +86,9 @@ model Employee {
 model Criterion {
   id                Int                @id @default(autoincrement())
   name              String
-  category          String             // KPI, NĂNG LỰC, THÁI ĐỘ
+  category          String // KPI, NĂNG LỰC, THÁI ĐỘ
   description       String?
-  behaviorGuide     String?            // Hướng dẫn mô tả hành vi các mức độ điểm (Rubric)
+  behaviorGuide     String? // Hướng dẫn mô tả hành vi các mức độ điểm (Rubric)
   templateItems     TemplateItem[]
   evaluationDetails EvaluationDetail[]
   createdAt         DateTime           @default(now())
@@ -113,7 +114,7 @@ model TemplateItem {
   template    AppraisalTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
   criterionId Int
   criterion   Criterion         @relation(fields: [criterionId], references: [id])
-  weight      Float             // Tỷ lệ % trọng số tiêu chí
+  weight      Float // Tỷ lệ % trọng số tiêu chí
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 }
@@ -121,20 +122,21 @@ model TemplateItem {
 model GradingScale {
   id          Int      @id @default(autoincrement())
   grade       String   @unique // Hạng A, B, C, D
-  minScore    Float    // Điểm tối thiểu (VD: 90.0)
-  maxScore    Float    // Điểm tối đa (VD: 100.0)
-  description String?  // Mô tả (Xuất sắc, Tốt, Hoàn thành, Chưa đạt)
+  minScore    Float // Điểm tối thiểu (VD: 90.0)
+  maxScore    Float // Điểm tối đa (VD: 100.0)
+  description String? // Mô tả (Xuất sắc, Tốt, Hoàn thành, Chưa đạt)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
 
 model AppraisalPeriod {
   id                    Int              @id @default(autoincrement())
-  name                  String           // VD: Đánh giá Quý 1/2026
+  name                  String // VD: Đánh giá Quý 1/2026
   startDate             DateTime
   endDate               DateTime
-  selfReviewDeadline    DateTime         // Hạn chót tự đánh giá
-  managerReviewDeadline DateTime         // Hạn chót Quản lý duyệt
+  selfReviewDeadline    DateTime // Hạn chót tự đánh giá
+  managerReviewDeadline DateTime // Hạn chót Quản lý duyệt
+  goalDeadline          DateTime? // Hạn đăng ký mục tiêu KPI đầu kỳ (null => dùng selfReviewDeadline)
   status                String           @default("DRAFT") // DRAFT, OPEN, REVIEWING, CLOSED
   goals                 EmployeeGoal[]
   evaluationForms       EvaluationForm[]
@@ -146,44 +148,60 @@ model AppraisalPeriod {
 // SPRINT 3: LUỒNG CHẤM ĐIỂM, KPI & MINH CHỨNG
 // ==========================================
 
+enum GoalStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REVISION_REQUESTED
+}
+
 model EmployeeGoal {
-  id              Int             @id @default(autoincrement())
-  employeeId      Int
-  employee        Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  periodId        Int
-  period          AppraisalPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
-  title           String          // Tiêu đề mục tiêu KPI đầu kỳ
-  description     String?
-  target          String?         // Chỉ tiêu cần đạt
-  status          String          @default("PENDING") // PENDING, APPROVED, REJECTED
-  managerFeedback String?
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
+  id             Int             @id @default(autoincrement())
+  employeeId     Int
+  employee       Employee        @relation("GoalOwner", fields: [employeeId], references: [id], onDelete: Cascade)
+  periodId       Int
+  period         AppraisalPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  title          String          @db.VarChar(200) // Tên mục tiêu KPI đầu kỳ
+  description    String?
+  expectedOutput String // Kết quả đầu ra dự kiến
+  weight         Decimal         @db.Decimal(5, 2) // Trọng số % (>0 và <=100)
+  dueDate        DateTime // Hạn hoàn thành
+  status         GoalStatus      @default(DRAFT)
+  reviewNote     String? // Lý do yêu cầu sửa của người duyệt
+  reviewedById   Int?
+  reviewedBy     Employee?       @relation("GoalReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt     DateTime?
+  submittedAt    DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([employeeId, periodId])
+  @@map("EmployeeGoals")
 }
 
 model EvaluationForm {
-  id                Int                  @id @default(autoincrement())
-  employeeId        Int
-  employee          Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  periodId          Int
-  period            AppraisalPeriod      @relation(fields: [periodId], references: [id], onDelete: Cascade)
-  templateId        Int
-  template          AppraisalTemplate    @relation(fields: [templateId], references: [id])
-  
-  selfTotalScore    Float?               // Tổng điểm nhân viên tự chấm
-  managerTotalScore Float?               // Tổng điểm Quản lý chấm
-  finalScore        Float?               // Điểm chốt chung cuộc
-  finalGrade        String?              // Xếp loại chính thức: A, B, C, D
-  status            String               @default("NOT_STARTED") // NOT_STARTED, DRAFT, SELF_SUBMITTED, MANAGER_REVIEWED, COMPLETED
-  managerNote       String?              // Nhận xét của Trưởng bộ phận
-  
-  details           EvaluationDetail[]
-  feedbacks         EvaluationFeedback[]
-  rewardProposals   RewardProposal[]
-  approvalLogs      ApprovalLog[]
-  
-  createdAt         DateTime             @default(now())
-  updatedAt         DateTime             @updatedAt
+  id         Int               @id @default(autoincrement())
+  employeeId Int
+  employee   Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  periodId   Int
+  period     AppraisalPeriod   @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  templateId Int
+  template   AppraisalTemplate @relation(fields: [templateId], references: [id])
+
+  selfTotalScore    Float? // Tổng điểm nhân viên tự chấm
+  managerTotalScore Float? // Tổng điểm Quản lý chấm
+  finalScore        Float? // Điểm chốt chung cuộc
+  finalGrade        String? // Xếp loại chính thức: A, B, C, D
+  status            String  @default("NOT_STARTED") // NOT_STARTED, DRAFT, SELF_SUBMITTED, MANAGER_REVIEWED, COMPLETED
+  managerNote       String? // Nhận xét của Trưởng bộ phận
+
+  details         EvaluationDetail[]
+  feedbacks       EvaluationFeedback[]
+  rewardProposals RewardProposal[]
+  approvalLogs    ApprovalLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([employeeId, periodId])
 }
@@ -194,9 +212,9 @@ model EvaluationDetail {
   form         EvaluationForm @relation(fields: [formId], references: [id], onDelete: Cascade)
   criterionId  Int
   criterion    Criterion      @relation(fields: [criterionId], references: [id])
-  weight       Float          // Trọng số tiêu chí (%)
-  selfScore    Float?         // Điểm tự chấm
-  managerScore Float?         // Điểm Quản lý chấm
+  weight       Float // Trọng số tiêu chí (%)
+  selfScore    Float? // Điểm tự chấm
+  managerScore Float? // Điểm Quản lý chấm
   note         String?
   evidences    Evidence[]
   createdAt    DateTime       @default(now())
@@ -208,7 +226,7 @@ model Evidence {
   detailId    Int
   detail      EvaluationDetail @relation(fields: [detailId], references: [id], onDelete: Cascade)
   fileName    String
-  fileUrl     String           // Link tệp hoặc URL minh chứng
+  fileUrl     String // Link tệp hoặc URL minh chứng
   description String?
   createdAt   DateTime         @default(now())
 }
@@ -223,9 +241,9 @@ model EvaluationFeedback {
   form       EvaluationForm @relation(fields: [formId], references: [id], onDelete: Cascade)
   employeeId Int
   employee   Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  content    String         // Nội dung phản hồi / kiến nghị
+  content    String // Nội dung phản hồi / kiến nghị
   status     String         @default("PENDING") // PENDING, RESOLVED, REJECTED
-  response   String?        // Phản hồi từ Hội đồng / Quản lý
+  response   String? // Phản hồi từ Hội đồng / Quản lý
   createdAt  DateTime       @default(now())
   updatedAt  DateTime       @updatedAt
 }
@@ -234,7 +252,7 @@ model RewardProposal {
   id        Int            @id @default(autoincrement())
   formId    Int
   form      EvaluationForm @relation(fields: [formId], references: [id], onDelete: Cascade)
-  type      String         // KHEN_THUONG, TANG_LUONG, DAO_TAO_LAI
+  type      String // KHEN_THUONG, TANG_LUONG, DAO_TAO_LAI
   reason    String?
   status    String         @default("PENDING") // PENDING, APPROVED, REJECTED
   createdAt DateTime       @default(now())
@@ -245,7 +263,7 @@ model ApprovalLog {
   id            Int            @id @default(autoincrement())
   formId        Int
   form          EvaluationForm @relation(fields: [formId], references: [id], onDelete: Cascade)
-  action        String         // SELF_SUBMIT, MANAGER_EVALUATE, COUNCIL_APPROVE, APPEAL
+  action        String // SELF_SUBMIT, MANAGER_EVALUATE, COUNCIL_APPROVE, APPEAL
   actorId       Int
   actor         User           @relation(fields: [actorId], references: [id])
   previousState String?

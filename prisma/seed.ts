@@ -437,6 +437,23 @@ async function main() {
     },
   });
 
+  // 11. Kỳ đánh giá Quý 4/2026 đang mở đăng ký KPI đầu kỳ (Phân hệ 4 - US-07, US-05)
+  const q4Name = 'Đánh giá Hiệu suất Quý 4/2026';
+  const q4Exists = await prisma.appraisalPeriod.findFirst({ where: { name: q4Name } });
+  if (!q4Exists) {
+    await prisma.appraisalPeriod.create({
+      data: {
+        name: q4Name,
+        startDate: new Date('2026-10-01T00:00:00'),
+        endDate: new Date('2026-12-31T23:59:59'),
+        goalDeadline: new Date('2026-11-30T23:59:59'),
+        selfReviewDeadline: new Date('2026-12-20T23:59:59'),
+        managerReviewDeadline: new Date('2026-12-28T23:59:59'),
+        status: 'OPEN',
+      },
+    });
+  }
+
   console.log('--- Nạp dữ liệu hoàn tất: 14 Phòng ban, 13 Trưởng bộ phận, 120 Nhân viên, 9 Tiêu chí Rubric, 4 Mẫu phiếu 100%! ---');
 }
 

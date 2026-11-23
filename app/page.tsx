@@ -63,7 +63,11 @@ import {
   Sliders,
   AlertTriangle,
   BookOpen,
+  ClipboardCheck,
+  LayoutDashboard,
 } from 'lucide-react';
+import MyGoalsPanel from '@/app/components/goals/MyGoalsPanel';
+import ManagerGoalReview from '@/app/components/goals/ManagerGoalReview';
 
 // ==========================================
 // TYPE DEFINITIONS
@@ -234,6 +238,42 @@ interface GradingScale {
 }
 
 // ==========================================
+// PHÂN HỆ 4: THANH ĐIỀU HƯỚNG KPI CHO NHÂN VIÊN / TRƯỞNG BỘ PHẬN
+// ==========================================
+type GoalView = 'overview' | 'my_goals' | 'review_goals';
+
+function GoalNavTabs({
+  value,
+  onChange,
+  tabs,
+}: {
+  value: GoalView;
+  onChange: (v: GoalView) => void;
+  tabs: Array<{ key: GoalView; label: string; icon: React.ComponentType<{ className?: string }> }>;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 rounded-2xl w-fit">
+      {tabs.map((tab) => {
+        const active = value === tab.key;
+        const Icon = tab.icon;
+        return (
+          <button
+            key={tab.key}
+            onClick={() => onChange(tab.key)}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all duration-200 ${
+              active ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Icon className="w-4 h-4" />
+            {tab.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ==========================================
 // GSAP CANVAS CONSTELLATION COMPONENT
 // ==========================================
 function ConstellationBackground() {
@@ -363,8 +403,9 @@ export default function PMSDashboard() {
   // Session & View State
   const [session, setSession] = useState<UserSession | null>(null);
   const [activeTab, setActiveTab] = useState<
-    'employees' | 'departments' | 'positions' | 'criteria' | 'templates' | 'grading_scales' | 'org_chart'
+    'employees' | 'departments' | 'positions' | 'criteria' | 'templates' | 'grading_scales' | 'org_chart' | 'goal_review'
   >('employees');
+  const [goalView, setGoalView] = useState<GoalView>('overview');
   const [loading, setLoading] = useState(false);
 
   // Core Data State
@@ -1846,6 +1887,18 @@ export default function PMSDashboard() {
             transition={{ duration: 0.3 }}
             className="space-y-6"
           >
+            <GoalNavTabs
+              value={goalView}
+              onChange={setGoalView}
+              tabs={[
+                { key: 'overview', label: 'Tổng quan', icon: LayoutDashboard },
+                { key: 'my_goals', label: 'Mục tiêu KPI của tôi', icon: Target },
+              ]}
+            />
+            {goalView === 'my_goals' ? (
+              <MyGoalsPanel />
+            ) : (
+            <>
             <div className="glass-card p-6 rounded-2xl relative overflow-hidden">
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-3">
@@ -1950,6 +2003,8 @@ export default function PMSDashboard() {
                 </Button>
               </motion.div>
             </div>
+            </>
+            )}
           </motion.div>
         )}
 
@@ -1963,6 +2018,21 @@ export default function PMSDashboard() {
             transition={{ duration: 0.3 }}
             className="space-y-6"
           >
+            <GoalNavTabs
+              value={goalView}
+              onChange={setGoalView}
+              tabs={[
+                { key: 'overview', label: 'Tổng quan', icon: LayoutDashboard },
+                { key: 'review_goals', label: 'Duyệt KPI cấp dưới', icon: ClipboardCheck },
+                { key: 'my_goals', label: 'Mục tiêu KPI của tôi', icon: Target },
+              ]}
+            />
+            {goalView === 'review_goals' ? (
+              <ManagerGoalReview role="MANAGER" />
+            ) : goalView === 'my_goals' ? (
+              <MyGoalsPanel />
+            ) : (
+            <>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="glass-card p-5 rounded-2xl flex items-center justify-between">
                 <div>
@@ -2094,6 +2164,8 @@ export default function PMSDashboard() {
                 pagination={{ pageSize: 8 }}
               />
             </div>
+            </>
+            )}
           </motion.div>
         )}
 
@@ -2207,6 +2279,7 @@ export default function PMSDashboard() {
                 { key: 'templates', label: 'Mẫu phiếu đánh giá', icon: FileSpreadsheet, count: templates.length },
                 { key: 'grading_scales', label: 'Thang điểm xếp loại', icon: Award, count: gradingScales.length },
                 { key: 'org_chart', label: 'Sơ đồ phân cấp managerId', icon: GitFork, count: null },
+                { key: 'goal_review', label: 'Duyệt KPI Trưởng bộ phận', icon: ClipboardCheck, count: null },
               ].map((tab) => {
                 const active = activeTab === tab.key;
                 const IconComponent = tab.icon;
@@ -3126,6 +3199,19 @@ export default function PMSDashboard() {
                       </motion.div>
                     ))}
                   </div>
+                </motion.div>
+              )}
+
+              {/* TAB: DUYỆT KPI TRƯỞNG BỘ PHẬN (Phân hệ 4 - BR-05) */}
+              {activeTab === 'goal_review' && (
+                <motion.div
+                  key="goal_review"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  transition={{ duration: 0.2 }}
+                >
+                  <ManagerGoalReview role="HR" />
                 </motion.div>
               )}
             </AnimatePresence>
