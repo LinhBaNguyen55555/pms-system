@@ -23,7 +23,7 @@ export async function GET(
       where: { id: periodId },
       include: {
         _count: {
-          select: { evaluationForms: true, goals: true },
+          select: { evaluationForms: true },
         },
       },
     });

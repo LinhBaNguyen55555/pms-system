@@ -77,7 +77,7 @@ export async function POST(req: Request) {
       const row = rawRows[index];
       const rowNum = index + 2; // Dòng 1 là header trong Excel
 
-      const code = String(row['Mã NV (*)'] || row['Mã NV'] || row.code || '').trim();
+      const code = String(row['Mã NV (*)'] || row['Mã NV'] || row.code || '').trim().toUpperCase();
       const fullName = String(row['Họ và Tên (*)'] || row['Họ và Tên'] || row.fullName || '').trim();
       const email = String(row['Email (*)'] || row['Email'] || row.email || '').trim().toLowerCase();
       const phone = String(row['Số điện thoại'] || row.phone || '').trim();
@@ -87,6 +87,15 @@ export async function POST(req: Request) {
 
       if (!code || !fullName || !email || !deptCode || !posCode) {
         errors.push(`Dòng ${rowNum}: Thiếu thông tin bắt buộc (Mã NV, Họ tên, Email, Mã PB, Mã CV).`);
+        continue;
+      }
+
+      const duplicateEmailOwner = await prisma.employee.findFirst({
+        where: { email, NOT: { code } },
+        select: { code: true },
+      });
+      if (duplicateEmailOwner) {
+        errors.push(`Dòng ${rowNum}: Email "${email}" đã thuộc về nhân sự khác (${duplicateEmailOwner.code}).`);
         continue;
       }
 

@@ -154,11 +154,13 @@ model EmployeeGoal {
   period          AppraisalPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
   title           String          // Tiêu đề mục tiêu KPI đầu kỳ
   description     String?
-  target          String?         // Chỉ tiêu cần đạt
+  expectedOutput  String?         // Chỉ tiêu cần đạt
   status          String          @default("PENDING") // PENDING, APPROVED, REJECTED
-  managerFeedback String?
+  reviewNote      String?
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
+
+  @@map("EmployeeGoals")
 }
 
 model EvaluationForm {

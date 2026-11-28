@@ -14,6 +14,15 @@ export async function PUT(
 
     const { id } = await params;
     const deptId = parseInt(id, 10);
+    if (isNaN(deptId)) {
+      return NextResponse.json({ error: 'ID phòng ban không hợp lệ!' }, { status: 400 });
+    }
+
+    const existingDept = await prisma.department.findUnique({ where: { id: deptId } });
+    if (!existingDept) {
+      return NextResponse.json({ error: 'Không tìm thấy phòng ban!' }, { status: 404 });
+    }
+
     const { name, code } = await req.json();
 
     if (!name || !code) {
@@ -61,6 +70,14 @@ export async function DELETE(
 
     const { id } = await params;
     const deptId = parseInt(id, 10);
+    if (isNaN(deptId)) {
+      return NextResponse.json({ error: 'ID phòng ban không hợp lệ!' }, { status: 400 });
+    }
+
+    const existingDept = await prisma.department.findUnique({ where: { id: deptId } });
+    if (!existingDept) {
+      return NextResponse.json({ error: 'Không tìm thấy phòng ban!' }, { status: 404 });
+    }
 
     const empCount = await prisma.employee.count({
       where: { departmentId: deptId },

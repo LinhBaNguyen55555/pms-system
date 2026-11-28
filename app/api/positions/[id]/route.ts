@@ -14,6 +14,15 @@ export async function PUT(
 
     const { id } = await params;
     const posId = parseInt(id, 10);
+    if (isNaN(posId)) {
+      return NextResponse.json({ error: 'ID chức danh không hợp lệ!' }, { status: 400 });
+    }
+
+    const existingPos = await prisma.position.findUnique({ where: { id: posId } });
+    if (!existingPos) {
+      return NextResponse.json({ error: 'Không tìm thấy chức danh!' }, { status: 404 });
+    }
+
     const { name, code } = await req.json();
 
     if (!name || !code) {
@@ -61,6 +70,14 @@ export async function DELETE(
 
     const { id } = await params;
     const posId = parseInt(id, 10);
+    if (isNaN(posId)) {
+      return NextResponse.json({ error: 'ID chức danh không hợp lệ!' }, { status: 400 });
+    }
+
+    const existingPos = await prisma.position.findUnique({ where: { id: posId } });
+    if (!existingPos) {
+      return NextResponse.json({ error: 'Không tìm thấy chức danh!' }, { status: 404 });
+    }
 
     const empCount = await prisma.employee.count({
       where: { positionId: posId },

@@ -27,7 +27,26 @@ export async function POST(
       status: { in: ['NOT_STARTED', 'DRAFT'] },
     };
 
-    if (employeeId) {
+    if (session.role === 'MANAGER') {
+      if (!session.employeeId) {
+        return NextResponse.json({ error: 'Tài khoản quản lý chưa liên kết hồ sơ nhân sự' }, { status: 403 });
+      }
+      if (departmentId && Number(departmentId) !== session.departmentId) {
+        return NextResponse.json({ error: 'Trưởng phòng chỉ được đôn đốc phòng ban thuộc quyền quản lý!' }, { status: 403 });
+      }
+      if (employeeId) {
+        const targetEmp = await prisma.employee.findUnique({
+          where: { id: Number(employeeId) },
+          select: { managerId: true },
+        });
+        if (!targetEmp || targetEmp.managerId !== session.employeeId) {
+          return NextResponse.json({ error: 'Trưởng phòng chỉ được đôn đốc nhân sự cấp dưới trực tiếp!' }, { status: 403 });
+        }
+        whereForm.employeeId = Number(employeeId);
+      } else {
+        whereForm.employee = { managerId: session.employeeId };
+      }
+    } else if (employeeId) {
       whereForm.employeeId = Number(employeeId);
     } else if (departmentId) {
       whereForm.employee = { departmentId: Number(departmentId) };

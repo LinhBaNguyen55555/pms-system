@@ -13,7 +13,7 @@ export async function GET() {
     const periods = await prisma.appraisalPeriod.findMany({
       include: {
         _count: {
-          select: { evaluationForms: true, goals: true },
+          select: { evaluationForms: true },
         },
       },
       orderBy: { startDate: 'desc' },
