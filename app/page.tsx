@@ -56,7 +56,6 @@ import {
   Award,
   Check,
   Calendar,
-  FileText,
   Target,
   Star,
   Plus,
@@ -2355,15 +2354,6 @@ export default function PMSDashboard() {
           </div>
 
           <div className="flex items-center gap-1 pl-2 border-l border-slate-200">
-            <Tooltip title="Xem & tải tài liệu kỹ thuật hệ thống">
-              <Button
-                type="text"
-                className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-500 hover:text-indigo-600 hover:bg-indigo-50/80 transition-colors"
-                icon={<FileText className="w-4 h-4" />}
-                onClick={() => window.open('/api/docs/download?format=html', '_blank')}
-              />
-            </Tooltip>
-
             <Tooltip title="Đổi mật khẩu tài khoản">
               <Button
                 type="text"
