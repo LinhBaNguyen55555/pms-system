@@ -16,7 +16,7 @@ description: >-
    - `mgr_it` (Manager IT — 9 nhân sự trực thuộc)
    - `emp_nv0001` (Employee phòng HR, `manager: null` — kiểm tra trạng thái chưa gán quản lý)
    - `emp_nv0002` (Employee phòng FIN, `manager: MGR002` — kiểm tra quản lý thực tế)
-3. **Kiểm tra trình duyệt & đối chiếu sự thật**: Kiểm tra ở cả `1440×900` và `1280×800` (`scrollWidth <= innerWidth`), đọc DOM thực tế và đối chiếu ảnh chụp màn hình xác thực từ host trước khi kết luận PASS.
+3. **Kiểm tra trình duyệt & đối chiếu sự thật**: Kiểm tra ở cả `1440×900` và `1280×800` (`scrollWidth <= innerWidth`), xác nhận `.woff2` `Be Vietnam Pro` tải `200 OK` và biến `--ant-font-family` khớp, kiểm tra Header không lộ `(MGR003)`/`(US-*)` trên cả 3 vai trò, đọc DOM thực tế và đối chiếu ảnh chụp màn hình xác thực từ host trước khi kết luận PASS.
 4. **Nghiệm thu cuối sau lần sửa cuối cùng**: Dừng `next dev` → chạy `npm.cmd run lint` (`0` lỗi) và `npm.cmd run build` (`exit 0`) → khởi động lại `npm.cmd run dev` → chạy lại bộ API E2E.
 
 ## 2. Quy trình Biên soạn & Xuất PDF Chuẩn A4 trên Windows
