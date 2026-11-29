@@ -1767,7 +1767,7 @@ export default function PMSDashboard() {
       width: 92,
       align: 'center',
       render: (code: string) => (
-        <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-md text-[13px] font-mono font-bold bg-blue-50 text-blue-700 border border-blue-200/80 shadow-2xs whitespace-nowrap">
+        <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-md text-[13px] tabular-nums font-bold bg-blue-50 text-blue-700 border border-blue-200/80 shadow-2xs whitespace-nowrap">
           {code}
         </span>
       ),
@@ -1810,7 +1810,7 @@ export default function PMSDashboard() {
             <div className="font-semibold text-slate-800 text-[13.5px] leading-snug group-hover:text-blue-600 transition-colors whitespace-nowrap">
               {name}
             </div>
-            <div className="text-xs text-slate-500 font-normal whitespace-nowrap mt-0.5">{record.email}</div>
+            <div className="text-xs text-slate-600 font-normal whitespace-nowrap mt-0.5">{record.email}</div>
           </div>
         </div>
       ),
@@ -1831,7 +1831,7 @@ export default function PMSDashboard() {
               <span className="font-semibold text-slate-800 text-[13px] leading-snug block max-w-[225px]">
                 {deptName}
               </span>
-              <span className="text-[11px] font-mono text-indigo-600 font-bold bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-200/80 inline-block mt-1">
+              <span className="text-[11px] tabular-nums text-indigo-600 font-bold bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-200/80 inline-block mt-1">
                 {record.department.code}
               </span>
             </div>
@@ -1873,7 +1873,7 @@ export default function PMSDashboard() {
             </div>
             <div className="min-w-0">
               <span className="font-semibold text-slate-800 text-[13px] block whitespace-nowrap">{manager.fullName}</span>
-              <span className="text-[11px] font-mono text-slate-500 block">({manager.code})</span>
+              <span className="text-[11.5px] tabular-nums text-slate-600 block">({manager.code})</span>
             </div>
             {record.subordinateCount && record.subordinateCount > 0 ? (
               <Badge count={`+${record.subordinateCount}`} style={{ backgroundColor: '#4f46e5' }} />
@@ -2014,7 +2014,7 @@ export default function PMSDashboard() {
             {name}
           </div>
           {record.description && (
-            <div className="text-xs text-slate-500 mt-0.5 text-justify [text-align-last:left] leading-relaxed">{record.description}</div>
+            <div className="text-[12.5px] text-slate-600 mt-0.5 text-justify [text-align-last:left] leading-relaxed">{record.description}</div>
           )}
         </div>
       ),
@@ -2325,11 +2325,6 @@ export default function PMSDashboard() {
             <div className="text-left">
               <div className="text-[13px] font-bold text-slate-900 leading-tight flex items-center gap-1.5">
                 {session.fullName}
-                {session.code && (
-                  <span className="text-[11px] font-medium text-slate-400 font-mono">
-                    ({session.code})
-                  </span>
-                )}
               </div>
               <div className="mt-0.5 flex items-center gap-1.5">
                 {session.role === 'HR' && (
@@ -2418,7 +2413,7 @@ export default function PMSDashboard() {
 
               <Descriptions bordered column={2} size="small" className="bg-white/60 rounded-xl overflow-hidden">
                 <Descriptions.Item label="Mã nhân viên">
-                  <span className="font-mono font-bold text-blue-600">{session.code || 'NV0001'}</span>
+                  <span className="tabular-nums font-bold text-blue-600">{session.code || 'NV0001'}</span>
                 </Descriptions.Item>
                 <Descriptions.Item label="Họ và tên">
                   <span className="font-semibold text-slate-800">{session.fullName}</span>
@@ -2449,7 +2444,7 @@ export default function PMSDashboard() {
                   </div>
                   <div>
                     <h3 className="font-bold text-slate-900 text-base">
-                      {myEvaluation?.form?.period?.name || 'Kỳ đánh giá định kỳ hiện tại (US-03)'}
+                      {myEvaluation?.form?.period?.name || 'Kỳ đánh giá định kỳ hiện tại'}
                     </h3>
                     <p className="text-xs text-slate-500">
                       Theo dõi thời hạn nộp tự đánh giá và tình trạng khóa/mở form của bạn.
@@ -2487,8 +2482,8 @@ export default function PMSDashboard() {
               {myEvaluation?.form?.period && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 text-xs">
                   <div className="p-3 bg-white/80 rounded-xl border border-slate-200">
-                    <span className="text-slate-400 block mb-0.5">Mở kỳ đánh giá:</span>
-                    <span className="font-mono font-semibold text-slate-800">
+                    <span className="text-slate-500 block mb-0.5">Mở kỳ đánh giá:</span>
+                    <span className="tabular-nums font-semibold text-slate-800 text-[13px]">
                       {new Date(myEvaluation.form.period.startDate).toLocaleDateString('vi-VN')}
                     </span>
                   </div>
@@ -2503,10 +2498,10 @@ export default function PMSDashboard() {
                     <span className="block mb-0.5 font-bold">
                       Hạn chót Nhân viên tự đánh giá:
                     </span>
-                    <span className="font-mono font-black text-sm">
+                    <span className="tabular-nums font-black text-sm">
                       {new Date(myEvaluation.form.period.selfReviewDeadline).toLocaleDateString('vi-VN')}
                     </span>
-                    <div className="text-[11px] mt-1 font-medium">
+                    <div className="text-[11.5px] mt-1 font-medium">
                       {myEvaluation.isSelfReviewLocked
                         ? '🔒 Đã hết hạn hoặc form đã khóa'
                         : '🔓 Đang trong hạn nộp tự đánh giá'}
@@ -2514,8 +2509,8 @@ export default function PMSDashboard() {
                   </div>
 
                   <div className="p-3 bg-white/80 rounded-xl border border-slate-200">
-                    <span className="text-slate-400 block mb-0.5">Hạn chót Trưởng phòng duyệt:</span>
-                    <span className="font-mono font-semibold text-slate-800">
+                    <span className="text-slate-500 block mb-0.5">Hạn chót Trưởng phòng duyệt:</span>
+                    <span className="tabular-nums font-semibold text-slate-800 text-[13px]">
                       {new Date(myEvaluation.form.period.managerReviewDeadline).toLocaleDateString('vi-VN')}
                     </span>
                   </div>
@@ -2548,7 +2543,7 @@ export default function PMSDashboard() {
                       <div className="font-bold text-slate-800 text-base">
                         {session.manager.fullName}
                       </div>
-                      <div className="text-xs text-slate-500 font-mono mt-0.5">
+                      <div className="text-[12.5px] text-slate-600 tabular-nums mt-0.5">
                         Mã: {session.manager.code}
                         {session.manager.email ? ` • ${session.manager.email}` : ''}
                       </div>
@@ -2577,7 +2572,7 @@ export default function PMSDashboard() {
               <motion.div whileHover={{ y: -2 }} className="glass-card p-6 rounded-2xl border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/40">
                 <div className="flex items-center gap-2 text-indigo-700 font-bold text-sm mb-3">
                   <BookOpen className="w-4 h-4 text-indigo-600" />
-                  Kho tiêu chí Rubric & thang điểm (US-02)
+                  Kho tiêu chí Rubric & thang điểm
                 </div>
                 <p className="text-xs text-slate-600 mb-4 leading-relaxed">
                   Tìm hiểu thang đo hành vi 5 mức độ và mẫu phiếu đánh giá áp dụng cho chức danh của bạn để chủ động nâng cao hiệu suất:
@@ -2638,10 +2633,10 @@ export default function PMSDashboard() {
 
               <div className="glass-card p-5 rounded-2xl flex items-center justify-between">
                 <div>
-                  <div className="text-xs font-semibold text-slate-500 mb-1">Cấp dưới trực tiếp (managerId)</div>
-                  <div className="text-2xl font-black text-slate-800 flex items-baseline gap-1">
+                  <div className="text-xs font-semibold text-slate-600 mb-1">Cấp dưới trực tiếp (managerId)</div>
+                  <div className="text-2xl font-black text-slate-800 flex items-baseline gap-1 tabular-nums">
                     {managerSubordinates.length}
-                    <span className="text-xs font-normal text-slate-400">nhân sự</span>
+                    <span className="text-xs font-medium text-slate-500">nhân sự</span>
                   </div>
                 </div>
                 <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
@@ -2651,10 +2646,10 @@ export default function PMSDashboard() {
 
               <div className="glass-card p-5 rounded-2xl flex items-center justify-between">
                 <div>
-                  <div className="text-xs font-semibold text-slate-500 mb-1">Kho tiêu chí chuẩn</div>
-                  <div className="text-2xl font-black text-purple-600 flex items-baseline gap-1">
+                  <div className="text-xs font-semibold text-slate-600 mb-1">Kho tiêu chí chuẩn</div>
+                  <div className="text-2xl font-black text-purple-600 flex items-baseline gap-1 tabular-nums">
                     {criteria.length}
-                    <span className="text-xs font-normal text-slate-400">tiêu chí</span>
+                    <span className="text-xs font-medium text-slate-500">tiêu chí</span>
                   </div>
                 </div>
                 <div className="w-12 h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
@@ -2689,12 +2684,9 @@ export default function PMSDashboard() {
                     Danh sách nhân viên thuộc thẩm quyền phê duyệt ({managerSubordinates.length})
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Những nhân sự này được liên kết qua khóa managerId tới tài khoản của bạn.
+                    Những nhân sự này được phân quyền trực thuộc sự quản lý của bạn.
                   </p>
                 </div>
-                <span className="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                  managerId = {session.employeeId || 'MGR'}
-                </span>
               </div>
 
               <Table
@@ -2708,7 +2700,7 @@ export default function PMSDashboard() {
                     width: 105,
                     align: 'center',
                     render: (code: string) => (
-                      <span className="font-mono font-bold text-[13px] text-blue-600 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                      <span className="tabular-nums font-bold text-[13px] text-blue-600 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
                         {code}
                       </span>
                     ),
@@ -2720,7 +2712,7 @@ export default function PMSDashboard() {
                     render: (name: string, record: Employee) => (
                       <div>
                         <div className="font-semibold text-slate-800 text-[13.5px]">{name}</div>
-                        <div className="text-xs text-slate-500">{record.email}</div>
+                        <div className="text-[12.5px] text-slate-600">{record.email}</div>
                       </div>
                     ),
                   },
@@ -2736,7 +2728,7 @@ export default function PMSDashboard() {
                     dataIndex: 'phone',
                     key: 'phone',
                     align: 'center',
-                    render: (phone: string) => <span className="text-[13.5px] text-slate-700 font-mono">{phone || '—'}</span>,
+                    render: (phone: string) => <span className="text-[13.5px] text-slate-700 font-medium tabular-nums">{phone || '—'}</span>,
                   },
                   {
                     title: 'Thao tác',
@@ -2790,10 +2782,10 @@ export default function PMSDashboard() {
               >
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                    <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
                       Tổng nhân sự
                     </div>
-                    <div className="text-3xl font-black text-slate-900 mt-1">
+                    <div className="text-3xl font-black text-slate-900 mt-1 tabular-nums">
                       {stats.total}
                     </div>
                     <div className="text-xs text-emerald-600 font-medium flex items-center gap-1 mt-1">
@@ -2813,10 +2805,10 @@ export default function PMSDashboard() {
               >
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                    <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
                       Kho tiêu chí Rubric
                     </div>
-                    <div className="text-3xl font-black text-slate-900 mt-1">
+                    <div className="text-3xl font-black text-slate-900 mt-1 tabular-nums">
                       {criteriaStats.total}
                     </div>
                     <div className="text-xs text-indigo-600 font-medium mt-1">
@@ -2836,10 +2828,10 @@ export default function PMSDashboard() {
               >
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                    <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
                       Mẫu phiếu đánh giá
                     </div>
-                    <div className="text-3xl font-black text-slate-900 mt-1">
+                    <div className="text-3xl font-black text-slate-900 mt-1 tabular-nums">
                       {templates.length}
                     </div>
                     <div className="text-xs text-amber-600 font-medium mt-1">
@@ -2859,13 +2851,13 @@ export default function PMSDashboard() {
               >
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                    <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
                       Tỷ lệ gán managerId
                     </div>
-                    <div className="text-3xl font-black text-emerald-600 mt-1">
+                    <div className="text-3xl font-black text-emerald-600 mt-1 tabular-nums">
                       {stats.routingRate}%
                     </div>
-                    <div className="text-xs text-slate-400 font-medium mt-1">
+                    <div className="text-xs text-slate-500 font-medium mt-1">
                       Định tuyến duyệt KPI
                     </div>
                   </div>
@@ -3068,7 +3060,7 @@ export default function PMSDashboard() {
                         width: 120,
                         align: 'center',
                         render: (code: string) => (
-                          <span className="font-mono font-bold text-[13px] text-slate-800 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
+                          <span className="tabular-nums font-bold text-[13px] text-slate-800 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
                             {code}
                           </span>
                         ),
@@ -3093,7 +3085,7 @@ export default function PMSDashboard() {
                             <div className="inline-flex items-center justify-center gap-2">
                               <Crown className="w-4 h-4 text-amber-500 shrink-0" />
                               <span className="font-medium text-slate-800 text-[13.5px] whitespace-nowrap">{head.fullName}</span>
-                              <span className="text-xs text-slate-500 font-mono">({head.code})</span>
+                              <span className="text-xs text-slate-600 tabular-nums">({head.code})</span>
                             </div>
                           );
                         },
@@ -3183,7 +3175,7 @@ export default function PMSDashboard() {
                         width: 150,
                         align: 'center',
                         render: (code: string) => (
-                          <span className="font-mono font-bold text-[13px] text-slate-800 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
+                          <span className="tabular-nums font-bold text-[13px] text-slate-800 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
                             {code}
                           </span>
                         ),
@@ -3451,17 +3443,17 @@ export default function PMSDashboard() {
                       >
                         <div>
                           <div className="flex items-center justify-between gap-2 mb-2">
-                            <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            <span className="tabular-nums text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
                               {tmpl.position.name} ({tmpl.position.code})
                             </span>
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums">
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                               Tổng trọng số: {tmpl.totalWeight}%
                             </span>
                           </div>
 
                           <h4 className="text-base font-bold text-slate-800 leading-snug">{tmpl.name}</h4>
-                          <p className="text-xs text-slate-500 mt-1 line-clamp-2">
+                          <p className="text-[12.5px] text-slate-600 mt-1 line-clamp-2">
                             {tmpl.description || 'Mẫu phiếu chuẩn phân bổ trọng số đồng bộ cho vị trí.'}
                           </p>
 
@@ -3469,7 +3461,7 @@ export default function PMSDashboard() {
                           <div className="mt-4 pt-3 border-t border-slate-100">
                             <div className="text-xs font-semibold text-slate-600 mb-2 flex items-center justify-between">
                               <span>Danh mục tiêu chí ({tmpl.items.length}):</span>
-                              <span className="text-[11px] text-slate-400">Trọng số</span>
+                              <span className="text-[11.5px] text-slate-500">Trọng số</span>
                             </div>
                             <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
                               {tmpl.items.map((item) => (
@@ -3491,7 +3483,7 @@ export default function PMSDashboard() {
                                       {item.criterion.name}
                                     </span>
                                   </div>
-                                  <span className="font-mono font-bold text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200 shrink-0">
+                                  <span className="tabular-nums font-bold text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200 shrink-0">
                                     {item.weight}%
                                   </span>
                                 </div>
@@ -3653,7 +3645,7 @@ export default function PMSDashboard() {
                           width: 110,
                           align: 'center',
                           render: (grade: string) => (
-                            <span className="font-black text-base font-mono text-slate-900">
+                            <span className="font-bold text-[15px] tabular-nums text-slate-900">
                               Hạng {grade}
                             </span>
                           ),
@@ -3794,7 +3786,7 @@ export default function PMSDashboard() {
                                 <Tag color={statusColorMap[record.status] || 'default'} className="font-semibold text-xs">
                                   {statusTextMap[record.status] || record.status}
                                 </Tag>
-                                <span className="text-[11px] text-slate-400 font-mono">Mã kỳ: #{record.id}</span>
+                                <span className="text-[11.5px] text-slate-500 tabular-nums">Mã kỳ: #{record.id}</span>
                               </div>
                             </div>
                           );
@@ -3806,15 +3798,15 @@ export default function PMSDashboard() {
                         render: (_: unknown, record: AppraisalPeriod) => (
                           <div className="space-y-1.5 text-[13px]">
                             <div className="flex items-center gap-2">
-                              <span className="text-slate-500 w-28">1. Ngày mở kỳ:</span>
-                              <span className="font-mono font-medium text-slate-700">
+                              <span className="text-slate-600 w-28">1. Ngày mở kỳ:</span>
+                              <span className="tabular-nums font-semibold text-slate-800">
                                 {new Date(record.startDate).toLocaleDateString('vi-VN')}
                               </span>
                             </div>
                             <div className="flex items-center gap-2">
-                              <span className="text-slate-500 w-28">2. Hạn NV tự nộp:</span>
+                              <span className="text-slate-600 w-28">2. Hạn NV tự nộp:</span>
                               <span
-                                className={`font-mono font-bold px-1.5 py-0.5 rounded ${
+                                className={`tabular-nums font-bold px-1.5 py-0.5 rounded ${
                                   record.isPastSelfDeadline
                                     ? 'bg-rose-50 text-rose-600 border border-rose-200'
                                     : 'bg-emerald-50 text-emerald-700'
@@ -3825,9 +3817,9 @@ export default function PMSDashboard() {
                               </span>
                             </div>
                             <div className="flex items-center gap-2">
-                              <span className="text-slate-500 w-28">3. Hạn QL duyệt:</span>
+                              <span className="text-slate-600 w-28">3. Hạn QL duyệt:</span>
                               <span
-                                className={`font-mono font-bold px-1.5 py-0.5 rounded ${
+                                className={`tabular-nums font-bold px-1.5 py-0.5 rounded ${
                                   record.isPastMgrDeadline
                                     ? 'bg-rose-50 text-rose-600 border border-rose-200'
                                     : 'bg-blue-50 text-blue-700'
@@ -3838,8 +3830,8 @@ export default function PMSDashboard() {
                               </span>
                             </div>
                             <div className="flex items-center gap-2">
-                              <span className="text-slate-500 w-28">4. Ngày kết thúc:</span>
-                              <span className="font-mono font-medium text-slate-700">
+                              <span className="text-slate-600 w-28">4. Ngày kết thúc:</span>
+                              <span className="tabular-nums font-semibold text-slate-800">
                                 {new Date(record.endDate).toLocaleDateString('vi-VN')}
                               </span>
                             </div>
@@ -3890,8 +3882,8 @@ export default function PMSDashboard() {
                           const count = record._count?.evaluationForms || 0;
                           return (
                             <div>
-                              <div className="font-mono font-black text-lg text-indigo-700">{count}</div>
-                              <div className="text-xs text-slate-500">
+                              <div className="tabular-nums font-black text-lg text-indigo-700">{count}</div>
+                              <div className="text-xs text-slate-600">
                                 {count > 0 ? 'Đã phát hành' : 'Chưa phát hành'}
                               </div>
                             </div>
@@ -3911,7 +3903,7 @@ export default function PMSDashboard() {
                               cancelText="Hủy"
                               onConfirm={() => handlePublishForms(record.id)}
                             >
-                              <Tooltip title="Phát hành phiếu đánh giá tự động cho toàn công ty (US-03.2)">
+                              <Tooltip title="Phát hành phiếu đánh giá tự động cho toàn công ty">
                                 <Button
                                   size="small"
                                   type="primary"
@@ -4018,7 +4010,7 @@ export default function PMSDashboard() {
                       </div>
                       <div>
                         <div className="text-sm font-bold text-slate-800">
-                          Bảng giám sát tiến độ nộp phiếu thời gian thực (US-03.4)
+                          Bảng giám sát tiến độ nộp phiếu thời gian thực
                         </div>
                         <div className="text-xs text-slate-500">
                           Theo dõi tỷ lệ nộp bài 14 phòng ban theo 3 trạng thái chuẩn để kịp thời đôn đốc các đơn vị chậm tiến độ.
@@ -4162,13 +4154,13 @@ export default function PMSDashboard() {
                       <div className="glass-card p-5 rounded-2xl relative overflow-hidden">
                         <div className="flex items-center justify-between">
                           <div>
-                            <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                            <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
                               Tổng số phiếu phát hành
                             </div>
-                            <div className="text-3xl font-black text-slate-900 mt-1">
+                            <div className="text-3xl font-black text-slate-900 mt-1 tabular-nums">
                               {progressData.summary.totalForms}
                             </div>
-                            <div className="text-xs text-slate-500 mt-1">
+                            <div className="text-xs text-slate-600 mt-1">
                               Trên tổng số {progressData.summary.totalEmployees} nhân sự
                             </div>
                           </div>
@@ -4242,7 +4234,7 @@ export default function PMSDashboard() {
                     <div className="glass-card p-5 rounded-2xl space-y-2">
                       <div className="flex items-center justify-between text-xs font-bold text-slate-700">
                         <span>Tiến độ nộp bài toàn công ty:</span>
-                        <span className="font-mono text-indigo-600 text-sm">
+                        <span className="tabular-nums text-indigo-600 text-sm">
                           {progressData.summary.companySubmissionRate}% đã nộp • {progressData.summary.companyReviewRate}% đã duyệt xong
                         </span>
                       </div>
@@ -4268,7 +4260,7 @@ export default function PMSDashboard() {
                         </div>
                       </div>
                       {progressData && (
-                        <span className="text-xs font-mono font-semibold px-2.5 py-1 rounded bg-slate-100 text-slate-700">
+                        <span className="text-xs tabular-nums font-semibold px-2.5 py-1 rounded bg-slate-100 text-slate-700">
                           Tổng 14 phòng ban
                         </span>
                       )}
@@ -4288,8 +4280,8 @@ export default function PMSDashboard() {
                               <div className="font-bold text-slate-800 text-[13.5px]">
                                 {record.name}
                               </div>
-                              <div className="flex items-center gap-2 mt-1 text-[12.5px] text-slate-500">
-                                <span className="font-mono font-bold text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-200 text-[11.5px]">
+                              <div className="flex items-center gap-2 mt-1 text-[12.5px] text-slate-600">
+                                <span className="tabular-nums font-bold text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-200 text-[11.5px]">
                                   {record.code}
                                 </span>
                                 <span>Trưởng phòng: <strong>{record.headName}</strong></span>
@@ -4303,11 +4295,11 @@ export default function PMSDashboard() {
                           key: 'totalStaff',
                           align: 'center',
                           render: (total: number) => (
-                            <span className="font-mono font-bold text-slate-800 text-[13.5px]">{total}</span>
+                            <span className="tabular-nums font-bold text-slate-800 text-[13.5px]">{total}</span>
                           ),
                         },
                         {
-                          title: '3 Trạng thái nộp phiếu (US-03)',
+                          title: '3 Trạng thái nộp phiếu',
                           key: 'statusBreakdown',
                           align: 'center',
                           render: (_: unknown, record: DeptProgressItem) => (
@@ -4355,7 +4347,7 @@ export default function PMSDashboard() {
                             return (
                               <div className="space-y-1">
                                 <div className="flex justify-between items-center text-[13px]">
-                                  <span className="font-mono font-bold" style={{ color }}>
+                                  <span className="tabular-nums font-bold" style={{ color }}>
                                     {percent}%
                                   </span>
                                   <Tag color={record.statusColor} className="text-xs font-semibold">
@@ -4424,7 +4416,7 @@ export default function PMSDashboard() {
                     </div>
                     <div>
                       <div className="font-bold text-slate-800 text-sm">
-                        Cơ cấu định tuyến cấp duyệt đánh giá (US-01 & US-05)
+                        Cơ cấu định tuyến cấp duyệt đánh giá
                       </div>
                       <div className="text-xs text-slate-600">
                         Khóa managerId xác định chính xác Trưởng phòng duyệt bảng đăng ký KPI đầu kỳ và chấm điểm đối chiếu cuối kỳ cho từng nhân sự.
@@ -4443,7 +4435,7 @@ export default function PMSDashboard() {
                           <div className="font-bold text-slate-900 text-base flex items-center gap-2">
                             <Building2 className="w-4 h-4 text-indigo-600" />
                             {dept.name}
-                            <span className="text-xs font-mono font-normal text-slate-400">({dept.code})</span>
+                            <span className="text-xs tabular-nums font-medium text-slate-500">({dept.code})</span>
                           </div>
                           <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
                             {dept.totalEmployees} nhân sự
@@ -4478,16 +4470,16 @@ export default function PMSDashboard() {
                                       className="text-xs bg-white border border-slate-200 p-2 rounded-lg flex justify-between items-center shadow-xs"
                                     >
                                       <div className="font-medium text-slate-700">
-                                        <span className="font-mono font-bold mr-1.5 text-blue-600">
+                                        <span className="tabular-nums font-bold mr-1.5 text-blue-600">
                                           {sub.code}
                                         </span>
                                         {sub.fullName}
                                       </div>
-                                      <Tag className="text-[10px] m-0">{sub.position}</Tag>
+                                      <Tag className="text-[11px] m-0">{sub.position}</Tag>
                                     </div>
                                   ))
                                 ) : (
-                                  <div className="text-xs text-slate-400 italic py-1">
+                                  <div className="text-xs text-slate-500 italic py-1">
                                     Chưa có nhân sự cấp dưới trực tiếp.
                                   </div>
                                 )}
@@ -4495,7 +4487,7 @@ export default function PMSDashboard() {
                             </div>
                           ))
                         ) : (
-                          <div className="text-slate-400 text-sm py-4 text-center italic">
+                          <div className="text-slate-500 text-sm py-4 text-center italic">
                             Chưa có Trưởng bộ phận trong phòng ban này.
                           </div>
                         )}
@@ -4510,7 +4502,7 @@ export default function PMSDashboard() {
                               {dept.staffWithoutHead.map((s) => (
                                 <span
                                   key={s.id}
-                                  className="px-2 py-0.5 rounded text-[11px] font-mono bg-rose-50 text-rose-600 border border-rose-200"
+                                  className="px-2 py-0.5 rounded text-[11.5px] tabular-nums font-medium bg-rose-50 text-rose-700 border border-rose-200"
                                 >
                                   {s.code} - {s.fullName}
                                 </span>
@@ -4530,7 +4522,7 @@ export default function PMSDashboard() {
 
       {/* ================= DRAWER CHI TIẾT NHÂN VIÊN (US-01) ================= */}
       <Drawer
-        title="Hồ sơ chi tiết nhân viên (US-01)"
+        title="Hồ sơ chi tiết nhân viên"
         placement="right"
         width={480}
         onClose={() => setDetailDrawerOpen(false)}
@@ -4812,7 +4804,7 @@ export default function PMSDashboard() {
 
       {/* ================= MODAL IMPORT EXCEL ================= */}
       <Modal
-        title="Nhập dữ liệu hàng loạt từ file Excel (US-01)"
+        title="Nhập dữ liệu hàng loạt từ file Excel"
         open={importModalOpen}
         onOk={handleImportExcel}
         onCancel={() => setImportModalOpen(false)}
@@ -5340,7 +5332,7 @@ export default function PMSDashboard() {
                 <tbody className="divide-y divide-slate-200">
                   {previewTemplate.items.map((item, idx) => (
                     <tr key={item.id} className="hover:bg-slate-50/70">
-                      <td className="p-2.5 text-center font-mono font-bold text-slate-500">{idx + 1}</td>
+                      <td className="p-2.5 text-center tabular-nums font-bold text-slate-600">{idx + 1}</td>
                       <td className="p-2.5">
                         <div className="flex items-center gap-1.5 mb-0.5">
                           <span
@@ -5357,12 +5349,12 @@ export default function PMSDashboard() {
                           <span className="font-bold text-slate-800">{item.criterion.name}</span>
                         </div>
                         {item.criterion.description && (
-                          <div className="text-[11px] text-slate-500 text-justify [text-align-last:left] leading-relaxed mt-0.5">
+                          <div className="text-[11.5px] text-slate-600 text-justify [text-align-last:left] leading-relaxed mt-0.5">
                             {item.criterion.description}
                           </div>
                         )}
                       </td>
-                      <td className="p-2.5 text-center font-mono font-bold text-indigo-700 bg-indigo-50/30">
+                      <td className="p-2.5 text-center tabular-nums font-bold text-indigo-700 bg-indigo-50/30">
                         {item.weight}%
                       </td>
                       <td className="p-2.5 text-center">
@@ -5371,12 +5363,12 @@ export default function PMSDashboard() {
                         </div>
                       </td>
                       <td className="p-2.5 text-center">
-                        <div className="h-7 rounded border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-slate-400 text-[11px]">
+                        <div className="h-7 rounded border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-slate-500 text-[11px]">
                           [Điểm NV]
                         </div>
                       </td>
                       <td className="p-2.5 text-center">
-                        <div className="h-7 rounded border border-dashed border-blue-300 bg-blue-50/40 flex items-center justify-center text-blue-500 text-[11px]">
+                        <div className="h-7 rounded border border-dashed border-blue-300 bg-blue-50/40 flex items-center justify-center text-blue-600 text-[11px]">
                           [Điểm MGR]
                         </div>
                       </td>
@@ -5388,10 +5380,10 @@ export default function PMSDashboard() {
                     <td colSpan={2} className="p-2.5 text-right uppercase">
                       Tổng tỷ lệ trọng số:
                     </td>
-                    <td className="p-2.5 text-center font-mono text-emerald-700 text-sm bg-emerald-50">
+                    <td className="p-2.5 text-center tabular-nums text-emerald-700 text-sm bg-emerald-50">
                       100.0%
                     </td>
-                    <td colSpan={3} className="p-2.5 text-xs text-slate-500">
+                    <td colSpan={3} className="p-2.5 text-xs text-slate-600">
                       Quy đổi điểm tổng kết theo Thang điểm A / B / C / D
                     </td>
                   </tr>
@@ -5403,15 +5395,15 @@ export default function PMSDashboard() {
             <div className="grid grid-cols-3 gap-4 pt-4 text-center text-xs text-slate-600">
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                 <div className="font-bold text-slate-800 mb-8">NHÂN VIÊN ĐƯỢC ĐÁNH GIÁ</div>
-                <div className="text-[11px] text-slate-400 italic">(Ký và ghi rõ họ tên)</div>
+                <div className="text-[11px] text-slate-500 italic">(Ký và ghi rõ họ tên)</div>
               </div>
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                 <div className="font-bold text-slate-800 mb-8">TRƯỞNG BỘ PHẬN DUYỆT</div>
-                <div className="text-[11px] text-slate-400 italic">(Ký và ghi rõ họ tên)</div>
+                <div className="text-[11px] text-slate-500 italic">(Ký và ghi rõ họ tên)</div>
               </div>
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                 <div className="font-bold text-slate-800 mb-8">HỘI ĐỒNG NHÂN SỰ (HR)</div>
-                <div className="text-[11px] text-slate-400 italic">(Ký duyệt phát hành)</div>
+                <div className="text-[11px] text-slate-500 italic">(Ký duyệt phát hành)</div>
               </div>
             </div>
           </div>
@@ -5538,7 +5530,7 @@ export default function PMSDashboard() {
         title={
           <div className="flex items-center gap-2 text-slate-800">
             <Calendar className="w-5 h-5 text-indigo-600" />
-            {editingPeriod ? 'Chỉnh sửa & Gia hạn kỳ đánh giá' : 'Khởi tạo kỳ đánh giá mới (US-03.1)'}
+            {editingPeriod ? 'Chỉnh sửa & Gia hạn kỳ đánh giá' : 'Khởi tạo kỳ đánh giá mới'}
           </div>
         }
         open={periodModalOpen}
@@ -5731,20 +5723,20 @@ export default function PMSDashboard() {
             {/* Quick Summary Cards */}
             <div className="grid grid-cols-3 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200 text-center">
               <div>
-                <div className="text-[11px] text-slate-500 font-bold uppercase">Chưa làm</div>
-                <div className="font-mono font-black text-xl text-amber-600">
+                <div className="text-[11px] text-slate-600 font-bold uppercase">Chưa làm</div>
+                <div className="tabular-nums font-black text-xl text-amber-600">
                   {selectedDeptStaffList.notStarted}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-500 font-bold uppercase">Đã tự chấm</div>
-                <div className="font-mono font-black text-xl text-blue-600">
+                <div className="text-[11px] text-slate-600 font-bold uppercase">Đã tự chấm</div>
+                <div className="tabular-nums font-black text-xl text-blue-600">
                   {selectedDeptStaffList.selfSubmitted}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-500 font-bold uppercase">QL đã chấm</div>
-                <div className="font-mono font-black text-xl text-emerald-600">
+                <div className="text-[11px] text-slate-600 font-bold uppercase">QL đã chấm</div>
+                <div className="tabular-nums font-black text-xl text-emerald-600">
                   {selectedDeptStaffList.managerReviewed}
                 </div>
               </div>
@@ -5763,7 +5755,7 @@ export default function PMSDashboard() {
                   render: (_: unknown, record: StaffProgressItem) => (
                     <div>
                       <div className="font-bold text-slate-800 text-[13.5px]">{record.fullName}</div>
-                      <div className="flex items-center gap-1.5 text-xs text-slate-500 font-mono mt-0.5">
+                      <div className="flex items-center gap-1.5 text-xs text-slate-600 tabular-nums mt-0.5">
                         <span className="font-bold text-blue-600 bg-blue-50 px-1.5 rounded border border-blue-200">
                           {record.code}
                         </span>
@@ -5798,7 +5790,7 @@ export default function PMSDashboard() {
                   key: 'selfScore',
                   align: 'center',
                   render: (score: number | null) => (
-                    <span className="font-mono font-semibold text-slate-700">
+                    <span className="tabular-nums font-semibold text-slate-700">
                       {score !== null ? `${score.toFixed(1)}` : '—'}
                     </span>
                   ),
@@ -5809,7 +5801,7 @@ export default function PMSDashboard() {
                   key: 'mgrScore',
                   align: 'center',
                   render: (score: number | null) => (
-                    <span className="font-mono font-bold text-indigo-700">
+                    <span className="tabular-nums font-bold text-indigo-700">
                       {score !== null ? `${score.toFixed(1)}` : '—'}
                     </span>
                   ),
@@ -5855,7 +5847,7 @@ export default function PMSDashboard() {
       </Drawer>
 
       {/* ================= FOOTER ================= */}
-      <footer className="text-center text-xs text-slate-400 py-6 border-t border-slate-200/80 bg-white/40">
+      <footer className="text-center text-xs text-slate-500 py-6 border-t border-slate-200/80 bg-white/40">
         Hệ thống quản lý hiệu suất & đánh giá xếp loại nhân sự (PMS Enterprise) • Bản quyền © 2026
       </footer>
     </div>
