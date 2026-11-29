@@ -1978,6 +1978,7 @@ export default function PMSDashboard() {
       dataIndex: 'category',
       key: 'category',
       width: 175,
+      align: 'center',
       render: (cat: string) => {
         if (cat === 'KPI') {
           return (
@@ -2013,7 +2014,7 @@ export default function PMSDashboard() {
             {name}
           </div>
           {record.description && (
-            <div className="text-xs text-slate-500 mt-0.5 line-clamp-1">{record.description}</div>
+            <div className="text-xs text-slate-500 mt-0.5 text-justify [text-align-last:left] leading-relaxed">{record.description}</div>
           )}
         </div>
       ),
@@ -2704,6 +2705,8 @@ export default function PMSDashboard() {
                     title: 'Mã NV',
                     dataIndex: 'code',
                     key: 'code',
+                    width: 105,
+                    align: 'center',
                     render: (code: string) => (
                       <span className="font-mono font-bold text-[13px] text-blue-600 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
                         {code}
@@ -2725,19 +2728,22 @@ export default function PMSDashboard() {
                     title: 'Chức danh',
                     dataIndex: ['position', 'name'],
                     key: 'position',
+                    align: 'center',
                     render: (pos: string) => <Tag color="cyan" className="text-[13px] font-medium px-2.5 py-0.5">{pos}</Tag>,
                   },
                   {
                     title: 'Số điện thoại',
                     dataIndex: 'phone',
                     key: 'phone',
-                    render: (phone: string) => <span className="text-[13.5px] text-slate-700">{phone || '—'}</span>,
+                    align: 'center',
+                    render: (phone: string) => <span className="text-[13.5px] text-slate-700 font-mono">{phone || '—'}</span>,
                   },
                   {
                     title: 'Thao tác',
                     key: 'action',
+                    align: 'center',
                     render: (_: unknown, record: Employee) => (
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center justify-center gap-1.5">
                         <Button
                           size="small"
                           icon={<Eye className="w-3.5 h-3.5" />}
@@ -3060,6 +3066,7 @@ export default function PMSDashboard() {
                         dataIndex: 'code',
                         key: 'code',
                         width: 120,
+                        align: 'center',
                         render: (code: string) => (
                           <span className="font-mono font-bold text-[13px] text-slate-800 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
                             {code}
@@ -3070,18 +3077,20 @@ export default function PMSDashboard() {
                         title: 'Tên phòng ban',
                         dataIndex: 'name',
                         key: 'name',
+                        align: 'center',
                         render: (name: string) => <span className="font-semibold text-slate-800 text-[13.5px]">{name}</span>,
                       },
                       {
                         title: 'Trưởng bộ phận phụ trách',
                         dataIndex: 'head',
                         key: 'head',
+                        align: 'center',
                         render: (head: Department['head']) => {
                           if (!head) {
                             return <Tag color="default">Chưa bổ nhiệm</Tag>;
                           }
                           return (
-                            <div className="flex items-center gap-2">
+                            <div className="inline-flex items-center justify-center gap-2">
                               <Crown className="w-4 h-4 text-amber-500 shrink-0" />
                               <span className="font-medium text-slate-800 text-[13.5px] whitespace-nowrap">{head.fullName}</span>
                               <span className="text-xs text-slate-500 font-mono">({head.code})</span>
@@ -3172,6 +3181,7 @@ export default function PMSDashboard() {
                         dataIndex: 'code',
                         key: 'code',
                         width: 150,
+                        align: 'center',
                         render: (code: string) => (
                           <span className="font-mono font-bold text-[13px] text-slate-800 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
                             {code}
@@ -3182,6 +3192,7 @@ export default function PMSDashboard() {
                         title: 'Tên chức danh / vị trí',
                         dataIndex: 'name',
                         key: 'name',
+                        align: 'center',
                         render: (name: string) => <span className="font-semibold text-slate-800 text-[13.5px]">{name}</span>,
                       },
                       {
@@ -3639,7 +3650,8 @@ export default function PMSDashboard() {
                           title: 'Thứ hạng',
                           dataIndex: 'grade',
                           key: 'grade',
-                          width: 100,
+                          width: 110,
+                          align: 'center',
                           render: (grade: string) => (
                             <span className="font-black text-base font-mono text-slate-900">
                               Hạng {grade}
@@ -3649,6 +3661,7 @@ export default function PMSDashboard() {
                         {
                           title: 'Danh hiệu xếp loại',
                           key: 'title',
+                          align: 'center',
                           render: (_: unknown, record: GradingScale) => {
                             if (record.grade === 'A') return <Tag color="green" className="text-[13px] font-semibold px-2.5 py-0.5">Xuất sắc</Tag>;
                             if (record.grade === 'B') return <Tag color="blue" className="text-[13px] font-semibold px-2.5 py-0.5">Tốt</Tag>;
@@ -3660,19 +3673,25 @@ export default function PMSDashboard() {
                           title: 'Khoảng điểm tối thiểu (Min)',
                           dataIndex: 'minScore',
                           key: 'minScore',
+                          align: 'center',
                           render: (min: number) => <span className="font-bold text-slate-800 text-[13.5px]">{min} điểm</span>,
                         },
                         {
                           title: 'Khoảng điểm tối đa (Max)',
                           dataIndex: 'maxScore',
                           key: 'maxScore',
+                          align: 'center',
                           render: (max: number) => <span className="font-bold text-slate-800 text-[13.5px]">{max} điểm</span>,
                         },
                         {
                           title: 'Mô tả tiêu chuẩn xếp loại',
                           dataIndex: 'description',
                           key: 'description',
-                          render: (desc: string) => <span className="text-[13px] text-slate-600">{desc}</span>,
+                          render: (desc: string) => (
+                            <span className="text-[13px] text-slate-600 block text-justify [text-align-last:left] leading-relaxed">
+                              {desc}
+                            </span>
+                          ),
                         },
                         {
                           title: 'Thao tác',
@@ -3830,6 +3849,7 @@ export default function PMSDashboard() {
                       {
                         title: 'Giai đoạn hiện tại (Auto-Phase)',
                         key: 'autoPhase',
+                        align: 'center',
                         render: (_: unknown, record: AppraisalPeriod) => {
                           const phase = record.autoPhase || 'Đang mở';
                           const isClosed = record.status === 'CLOSED';
@@ -4289,8 +4309,9 @@ export default function PMSDashboard() {
                         {
                           title: '3 Trạng thái nộp phiếu (US-03)',
                           key: 'statusBreakdown',
+                          align: 'center',
                           render: (_: unknown, record: DeptProgressItem) => (
-                            <div className="flex items-center gap-1.5 flex-wrap">
+                            <div className="flex items-center justify-center gap-1.5 flex-wrap">
                               <span
                                 className={`px-2 py-0.5 rounded text-[13px] font-semibold ${
                                   record.notStarted > 0
@@ -5336,7 +5357,9 @@ export default function PMSDashboard() {
                           <span className="font-bold text-slate-800">{item.criterion.name}</span>
                         </div>
                         {item.criterion.description && (
-                          <div className="text-[11px] text-slate-500">{item.criterion.description}</div>
+                          <div className="text-[11px] text-slate-500 text-justify [text-align-last:left] leading-relaxed mt-0.5">
+                            {item.criterion.description}
+                          </div>
                         )}
                       </td>
                       <td className="p-2.5 text-center font-mono font-bold text-indigo-700 bg-indigo-50/30">
@@ -5752,6 +5775,7 @@ export default function PMSDashboard() {
                 {
                   title: 'Trạng thái nộp bài',
                   key: 'status',
+                  align: 'center',
                   render: (_: unknown, record: StaffProgressItem) => {
                     const statusConfig: Record<string, { label: string; color: string }> = {
                       NOT_STARTED: { label: 'Chưa làm', color: 'default' },
