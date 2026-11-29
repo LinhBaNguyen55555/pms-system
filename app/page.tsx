@@ -1867,14 +1867,11 @@ export default function PMSDashboard() {
           );
         }
         return (
-          <div className="inline-flex items-center gap-2 py-0.5 text-left">
+          <div className="inline-flex items-center justify-center gap-2 py-0.5">
             <div className="w-6 h-6 rounded-lg bg-amber-50 border border-amber-200/80 flex items-center justify-center shrink-0">
               <Crown className="w-3.5 h-3.5 text-amber-600" />
             </div>
-            <div className="min-w-0">
-              <span className="font-semibold text-slate-800 text-[13px] block whitespace-nowrap">{manager.fullName}</span>
-              <span className="text-[11.5px] tabular-nums text-slate-600 block">({manager.code})</span>
-            </div>
+            <span className="font-semibold text-slate-800 text-[13px] whitespace-nowrap">{manager.fullName}</span>
             {record.subordinateCount && record.subordinateCount > 0 ? (
               <Badge count={`+${record.subordinateCount}`} style={{ backgroundColor: '#4f46e5' }} />
             ) : null}
@@ -2879,7 +2876,7 @@ export default function PMSDashboard() {
                 { key: 'grading_scales', label: 'Thang điểm xếp loại', icon: Award, count: gradingScales.length },
                 { key: 'periods', label: 'Kỳ đánh giá & Đợt chấm', icon: Calendar, count: periods.length },
                 { key: 'progress_dashboard', label: 'Giám sát tiến độ nộp bài', icon: BarChart3, count: null },
-                { key: 'org_chart', label: 'Sơ đồ phân cấp managerId', icon: GitFork, count: null },
+                { key: 'org_chart', label: 'Sơ đồ phân cấp', icon: GitFork, count: null },
               ].map((tab) => {
                 const active = activeTab === tab.key;
                 const IconComponent = tab.icon;
@@ -3085,7 +3082,6 @@ export default function PMSDashboard() {
                             <div className="inline-flex items-center justify-center gap-2">
                               <Crown className="w-4 h-4 text-amber-500 shrink-0" />
                               <span className="font-medium text-slate-800 text-[13.5px] whitespace-nowrap">{head.fullName}</span>
-                              <span className="text-xs text-slate-600 tabular-nums">({head.code})</span>
                             </div>
                           );
                         },
@@ -4450,7 +4446,7 @@ export default function PMSDashboard() {
                                   <Crown className="w-5 h-5 text-amber-600" />
                                   <div>
                                     <div className="font-bold text-amber-950 text-sm">
-                                      {head.fullName} ({head.code})
+                                      {head.fullName}
                                     </div>
                                     <div className="text-xs text-amber-700 font-normal">
                                       {head.position} • {head.email}
