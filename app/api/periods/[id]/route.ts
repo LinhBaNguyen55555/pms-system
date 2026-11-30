@@ -69,7 +69,7 @@ export async function PUT(
     }
 
     const body = await request.json();
-    const { name, startDate, selfReviewDeadline, managerReviewDeadline, endDate, status } = body;
+    const { name, startDate, goalDeadline, selfReviewDeadline, managerReviewDeadline, endDate, status } = body;
 
     const dataToUpdate: Record<string, unknown> = {};
 
@@ -81,18 +81,28 @@ export async function PUT(
       const selfDeadline = new Date(selfReviewDeadline);
       const mgrDeadline = new Date(managerReviewDeadline);
       const end = new Date(endDate);
+      const parsedGoalDeadline =
+        goalDeadline && String(goalDeadline).trim() !== '' ? new Date(goalDeadline) : null;
 
       if (
         isNaN(start.getTime()) ||
         isNaN(selfDeadline.getTime()) ||
         isNaN(mgrDeadline.getTime()) ||
-        isNaN(end.getTime())
+        isNaN(end.getTime()) ||
+        (parsedGoalDeadline && isNaN(parsedGoalDeadline.getTime()))
       ) {
         return NextResponse.json({ error: 'Định dạng ngày tháng không hợp lệ' }, { status: 400 });
       }
 
       if (start >= selfDeadline) {
         return NextResponse.json({ error: 'Ngày mở kỳ phải trước hạn chót nhân viên tự đánh giá!' }, { status: 400 });
+      }
+
+      if (parsedGoalDeadline && (parsedGoalDeadline < start || parsedGoalDeadline > selfDeadline)) {
+        return NextResponse.json(
+          { error: 'Hạn đăng ký KPI đầu kỳ phải nằm từ ngày mở kỳ đến trước hoặc bằng hạn tự đánh giá!' },
+          { status: 400 }
+        );
       }
 
       if (selfDeadline >= mgrDeadline) {
@@ -104,6 +114,9 @@ export async function PUT(
       }
 
       dataToUpdate.startDate = start;
+      if (goalDeadline !== undefined) {
+        dataToUpdate.goalDeadline = parsedGoalDeadline;
+      }
       dataToUpdate.selfReviewDeadline = selfDeadline;
       dataToUpdate.managerReviewDeadline = mgrDeadline;
       dataToUpdate.endDate = end;
@@ -141,13 +154,21 @@ export async function DELETE(
       return NextResponse.json({ error: 'Mã kỳ đánh giá không hợp lệ' }, { status: 400 });
     }
 
-    const formCount = await prisma.evaluationForm.count({
-      where: { periodId },
-    });
+    const [formCount, goalCount] = await Promise.all([
+      prisma.evaluationForm.count({ where: { periodId } }),
+      prisma.employeeGoal.count({ where: { periodId } }),
+    ]);
 
     if (formCount > 0) {
       return NextResponse.json(
         { error: `Không thể xóa kỳ đánh giá này vì đã phát hành ${formCount} phiếu đánh giá cho nhân sự!` },
+        { status: 400 }
+      );
+    }
+
+    if (goalCount > 0) {
+      return NextResponse.json(
+        { error: `Không thể xóa kỳ đánh giá này vì đã có ${goalCount} mục tiêu KPI được đăng ký!` },
         { status: 400 }
       );
     }

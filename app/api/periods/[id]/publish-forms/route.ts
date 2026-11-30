@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 
-// POST: Phát hành phiếu đánh giá tự động hàng loạt (US-03.2)
+// POST: Phát hành phiếu đánh giá tự động hàng loạt cho nhân sự đang hoạt động (US-03.2)
 export async function POST(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -27,8 +27,9 @@ export async function POST(
       return NextResponse.json({ error: 'Không tìm thấy kỳ đánh giá' }, { status: 404 });
     }
 
-    // 1. Quét danh sách toàn bộ nhân sự đang hoạt động
+    // 1. Quét danh sách toàn bộ nhân sự đang hoạt động (bỏ qua nhân sự ngừng hoạt động)
     const employees = await prisma.employee.findMany({
+      where: { isActive: true },
       include: {
         position: true,
         department: true,
@@ -37,7 +38,7 @@ export async function POST(
     });
 
     if (employees.length === 0) {
-      return NextResponse.json({ error: 'Không có nhân sự nào trong hệ thống để phát hành phiếu' }, { status: 400 });
+      return NextResponse.json({ error: 'Không có nhân sự đang hoạt động nào để phát hành phiếu' }, { status: 400 });
     }
 
     // 2. Lấy toàn bộ Mẫu phiếu đánh giá kèm tiêu chí chi tiết
@@ -55,11 +56,29 @@ export async function POST(
     }
 
     // Bản đồ vị trí -> Mẫu phiếu
-    const templateByPos: Record<number, typeof templates[0]> = {};
+    const templateByPos: Record<number, (typeof templates)[0]> = {};
     for (const t of templates) {
       templateByPos[t.positionId] = t;
     }
     const defaultTemplate = templates[0];
+
+    // Ghi nhận những chức danh chưa có mẫu phiếu riêng (cảnh báo minh bạch cho HR)
+    const missingPositionsMap = new Map<number, { positionId: number; positionName: string; employeeCount: number }>();
+    for (const emp of employees) {
+      if (!templateByPos[emp.positionId]) {
+        const current = missingPositionsMap.get(emp.positionId);
+        if (current) {
+          current.employeeCount++;
+        } else {
+          missingPositionsMap.set(emp.positionId, {
+            positionId: emp.positionId,
+            positionName: emp.position.name,
+            employeeCount: 1,
+          });
+        }
+      }
+    }
+    const missingTemplatePositions = Array.from(missingPositionsMap.values());
 
     // 3. Lấy danh sách phiếu đã tồn tại trong kỳ này
     const existingForms = await prisma.evaluationForm.findMany({
@@ -85,7 +104,6 @@ export async function POST(
         continue;
       }
 
-      // Xác định mẫu phiếu phù hợp theo vị trí công việc
       const matchedTemplate = templateByPos[emp.positionId] || defaultTemplate;
 
       await prisma.evaluationForm.create({
@@ -93,7 +111,7 @@ export async function POST(
           employeeId: emp.id,
           periodId: period.id,
           templateId: matchedTemplate.id,
-          status: 'NOT_STARTED', // Chưa làm
+          status: 'NOT_STARTED',
           details: {
             create: matchedTemplate.items.map((it) => ({
               criterionId: it.criterionId,
@@ -110,7 +128,6 @@ export async function POST(
       departmentBreakdown[deptName].created++;
     }
 
-    // Nếu kỳ đang ở trạng thái DRAFT, chuyển sang OPEN
     if (period.status === 'DRAFT') {
       await prisma.appraisalPeriod.update({
         where: { id: period.id },
@@ -118,13 +135,20 @@ export async function POST(
       });
     }
 
+    const missingWarning =
+      missingTemplatePositions.length > 0
+        ? ` (Lưu ý: ${missingTemplatePositions.map((m) => m.positionName).join(', ')} chưa có mẫu riêng nên tạm áp dụng "${defaultTemplate.name}")`
+        : '';
+
     return NextResponse.json({
-      message: `Đã phát hành thành công ${createdCount} phiếu đánh giá mới cho toàn bộ nhân sự!`,
+      message: `Đã phát hành thành công ${createdCount} phiếu đánh giá mới!${missingWarning}`,
       summary: {
         totalEmployees: employees.length,
         createdCount,
         skippedCount,
         departmentBreakdown,
+        missingTemplatePositions,
+        fallbackTemplateName: defaultTemplate.name,
       },
     });
   } catch (error) {

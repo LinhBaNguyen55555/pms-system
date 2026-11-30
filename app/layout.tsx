@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Be_Vietnam_Pro } from 'next/font/google';
 import { AntdRegistry } from '@ant-design/nextjs-registry';
-import { ConfigProvider } from 'antd';
+import { App, ConfigProvider } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import './globals.css';
 
@@ -36,7 +36,7 @@ export default function RootLayout({
               },
             }}
           >
-            {children}
+            <App component={false}>{children}</App>
           </ConfigProvider>
         </AntdRegistry>
       </body>

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 
-// GET: Bảng Dashboard theo dõi tiến độ nộp phiếu toàn diện (US-03.4)
+// GET: Bảng Dashboard theo dõi tiến độ nộp phiếu có phân quyền phạm vi HR vs MANAGER (US-03.4)
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -11,6 +11,13 @@ export async function GET(
     const session = await getSession();
     if (!session) {
       return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+
+    if (session.role !== 'HR' && session.role !== 'MANAGER') {
+      return NextResponse.json(
+        { error: 'Chỉ Trưởng bộ phận hoặc Hội đồng Nhân sự (HR) mới có quyền xem tiến độ đánh giá' },
+        { status: 403 }
+      );
     }
 
     const { id } = await params;
@@ -29,19 +36,24 @@ export async function GET(
 
     const now = new Date();
     const selfDeadline = new Date(period.selfReviewDeadline);
-    const mgrDeadline = new Date(managerReviewDeadlineFromPeriod(period));
+    const mgrDeadline = new Date(period.managerReviewDeadline);
     const isClosed = period.status === 'CLOSED';
     const isSelfReviewLocked = now > selfDeadline || isClosed;
     const isManagerReviewLocked = now > mgrDeadline || isClosed;
 
-    // Tính số ngày còn lại
     const daysUntilSelfDeadline = Math.ceil((selfDeadline.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
     const daysUntilMgrDeadline = Math.ceil((mgrDeadline.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
 
-    // Lấy toàn bộ phòng ban kèm nhân sự và phiếu đánh giá của kỳ này
+    // HR xem toàn công ty; MANAGER chỉ xem nhân sự trực thuộc quyền quản lý của mình
+    const empWhere =
+      session.role === 'MANAGER'
+        ? { isActive: true, managerId: session.employeeId ?? -1 }
+        : { isActive: true };
+
     const departments = await prisma.department.findMany({
       include: {
         employees: {
+          where: empWhere,
           include: {
             position: true,
             evaluationForms: {
@@ -57,14 +69,18 @@ export async function GET(
       orderBy: { name: 'asc' },
     });
 
-    // Thống kê tổng hợp toàn công ty
+    const visibleDepartments =
+      session.role === 'MANAGER'
+        ? departments.filter((d) => d.employees.length > 0)
+        : departments;
+
     let totalEmployees = 0;
     let totalForms = 0;
     let notStartedTotal = 0;
     let selfSubmittedTotal = 0;
     let managerReviewedTotal = 0;
 
-    const departmentStats = departments.map((dept) => {
+    const departmentStats = visibleDepartments.map((dept) => {
       const head = dept.employees.find((e) => e.position?.code === 'HEAD');
       const staffList = dept.employees.map((emp) => {
         const form = emp.evaluationForms[0] || null;
@@ -78,8 +94,8 @@ export async function GET(
           position: emp.position?.name || 'Nhân viên',
           formId: form?.id || null,
           status,
-          selfTotalScore: form?.selfTotalScore || null,
-          managerTotalScore: form?.managerTotalScore || null,
+          selfTotalScore: form?.selfTotalScore ?? null,
+          managerTotalScore: form?.managerTotalScore ?? null,
           finalGrade: form?.finalGrade || null,
           updatedAt: form?.updatedAt || null,
         };
@@ -112,7 +128,7 @@ export async function GET(
 
       let statusTag = 'Chậm tiến độ';
       let statusColor = 'red';
-      if (submissionRate === 100 && reviewRate === 100) {
+      if (submissionRate === 100 && reviewRate === 100 && totalInDept > 0) {
         statusTag = 'Hoàn tất 100%';
         statusColor = 'green';
       } else if (submissionRate >= 80) {
@@ -127,7 +143,7 @@ export async function GET(
         id: dept.id,
         name: dept.name,
         code: dept.code,
-        headName: head ? head.fullName : 'Chưa bổ nhiệm',
+        headName: head ? head.fullName : session.role === 'MANAGER' ? session.fullName || 'Trưởng bộ phận' : 'Chưa bổ nhiệm',
         headCode: head ? head.code : '',
         totalStaff: totalInDept,
         notStarted,
@@ -175,8 +191,4 @@ export async function GET(
     console.error('Error fetching progress dashboard:', error);
     return NextResponse.json({ error: 'Lỗi tải dữ liệu tiến độ nộp phiếu' }, { status: 500 });
   }
-}
-
-function managerReviewDeadlineFromPeriod(p: { managerReviewDeadline: Date }): Date {
-  return p.managerReviewDeadline;
 }

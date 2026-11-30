@@ -32,6 +32,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Mật khẩu không chính xác!' }, { status: 401 });
     }
 
+    if (user.employee && user.employee.isActive === false) {
+      return NextResponse.json(
+        { error: 'Tài khoản nhân sự này đã ngừng hoạt động. Vui lòng liên hệ Phòng Nhân sự (HR)!' },
+        { status: 403 }
+      );
+    }
+
     const payload = {
       userId: user.id,
       username: user.username,
@@ -40,6 +47,7 @@ export async function POST(req: Request) {
       fullName: user.employee?.fullName || user.username,
       departmentId: user.employee?.departmentId,
       departmentName: user.employee?.department?.name,
+      isActive: user.employee?.isActive ?? true,
     };
 
     const token = await signToken(payload);

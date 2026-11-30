@@ -15,8 +15,15 @@ export async function GET(req: Request) {
     const departmentId = searchParams.get('departmentId');
     const positionId = searchParams.get('positionId');
     const managerId = searchParams.get('managerId');
+    const status = searchParams.get('status');
 
     const where: Prisma.EmployeeWhereInput = {};
+
+    if (status === 'active') {
+      where.isActive = true;
+    } else if (status === 'inactive') {
+      where.isActive = false;
+    }
 
     if (search) {
       where.OR = [
@@ -81,6 +88,7 @@ export async function GET(req: Request) {
       subordinateCount: emp._count.subordinates,
       userId: emp.userId,
       username: emp.user?.username,
+      isActive: emp.isActive,
       role: emp.user?.role?.name || 'EMPLOYEE',
       roleDescription: emp.user?.role?.description,
       createdAt: emp.createdAt,
@@ -109,6 +117,7 @@ export async function POST(req: Request) {
       departmentId,
       positionId,
       managerId,
+      isActive = true,
       role = 'EMPLOYEE',
       password = 'password123',
     } = data;
@@ -168,6 +177,7 @@ export async function POST(req: Request) {
           departmentId: Number(departmentId),
           positionId: Number(positionId),
           managerId: managerId ? Number(managerId) : null,
+          isActive: Boolean(isActive),
           userId: user.id,
         },
         include: {

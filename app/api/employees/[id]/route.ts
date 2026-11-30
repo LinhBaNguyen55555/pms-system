@@ -43,8 +43,17 @@ export async function PUT(
     const managerId = isHr
       ? (data.managerId ? Number(data.managerId) : null)
       : currentEmp.managerId;
+    const isActive =
+      isHr && typeof data.isActive === 'boolean' ? data.isActive : currentEmp.isActive;
     const role = isHr ? data.role : undefined;
     const password = isHr ? data.password : undefined;
+
+    if (isHr && isActive === false && session.employeeId === empId) {
+      return NextResponse.json(
+        { error: 'Không thể tự khóa tài khoản đang đăng nhập!' },
+        { status: 400 }
+      );
+    }
 
     if (!cleanCode || !fullName || !cleanEmail || !departmentId || !positionId) {
       return NextResponse.json(
@@ -106,6 +115,7 @@ export async function PUT(
           departmentId,
           positionId,
           managerId,
+          isActive,
         },
         include: {
           department: true,
@@ -155,6 +165,17 @@ export async function DELETE(
     if (subordinateCount > 0) {
       return NextResponse.json(
         { error: `Không thể xóa nhân viên này vì đang quản lý ${subordinateCount} nhân sự cấp dưới! Vui lòng thay đổi người quản lý trước.` },
+        { status: 400 }
+      );
+    }
+
+    const formCount = await prisma.evaluationForm.count({
+      where: { employeeId: empId },
+    });
+
+    if (formCount > 0) {
+      return NextResponse.json(
+        { error: `Nhân sự này đã có ${formCount} phiếu đánh giá lịch sử! Hãy chuyển trạng thái sang "Ngừng hoạt động" thay vì xóa cứng để bảo toàn dữ liệu.` },
         { status: 400 }
       );
     }

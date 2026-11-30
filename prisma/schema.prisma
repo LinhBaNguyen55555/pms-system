@@ -69,10 +69,13 @@ model Employee {
   
   userId          Int?                 @unique
   user            User?                @relation(fields: [userId], references: [id])
+  isActive        Boolean              @default(true)
   
   goals           EmployeeGoal[]
+  reviewedGoals   EmployeeGoal[]       @relation("EmployeeGoalsReviewed")
   evaluationForms EvaluationForm[]
   feedbacks       EvaluationFeedback[]
+  notifications   Notification[]
   
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
@@ -135,9 +138,11 @@ model AppraisalPeriod {
   endDate               DateTime
   selfReviewDeadline    DateTime         // Hạn chót tự đánh giá
   managerReviewDeadline DateTime         // Hạn chót Quản lý duyệt
+  goalDeadline          DateTime?
   status                String           @default("DRAFT") // DRAFT, OPEN, REVIEWING, CLOSED
   goals                 EmployeeGoal[]
   evaluationForms       EvaluationForm[]
+  notifications         Notification[]
   createdAt             DateTime         @default(now())
   updatedAt             DateTime         @updatedAt
 }
@@ -146,20 +151,34 @@ model AppraisalPeriod {
 // SPRINT 3: LUỒNG CHẤM ĐIỂM, KPI & MINH CHỨNG
 // ==========================================
 
-model EmployeeGoal {
-  id              Int             @id @default(autoincrement())
-  employeeId      Int
-  employee        Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  periodId        Int
-  period          AppraisalPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
-  title           String          // Tiêu đề mục tiêu KPI đầu kỳ
-  description     String?
-  expectedOutput  String?         // Chỉ tiêu cần đạt
-  status          String          @default("PENDING") // PENDING, APPROVED, REJECTED
-  reviewNote      String?
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
+enum GoalStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REVISION_REQUESTED
+}
 
+model EmployeeGoal {
+  id             Int             @id @default(autoincrement())
+  employeeId     Int
+  employee       Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  periodId       Int
+  period         AppraisalPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  title          String          @db.VarChar(200) // Tiêu đề mục tiêu KPI đầu kỳ
+  description    String?
+  expectedOutput String          // Chỉ tiêu cần đạt
+  weight         Decimal         @db.Decimal(5, 2)
+  dueDate        DateTime
+  status         GoalStatus      @default(DRAFT)
+  reviewNote     String?
+  reviewedById   Int?
+  reviewedBy     Employee?       @relation("EmployeeGoalsReviewed", fields: [reviewedById], references: [id])
+  reviewedAt     DateTime?
+  submittedAt    DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([employeeId, periodId])
   @@map("EmployeeGoals")
 }
 
@@ -178,6 +197,7 @@ model EvaluationForm {
   finalGrade        String?              // Xếp loại chính thức: A, B, C, D
   status            String               @default("NOT_STARTED") // NOT_STARTED, DRAFT, SELF_SUBMITTED, MANAGER_REVIEWED, COMPLETED
   managerNote       String?              // Nhận xét của Trưởng bộ phận
+  councilNote       String?              // Ghi chú của Hội đồng Nhân sự khi chốt kết quả
   
   details           EvaluationDetail[]
   feedbacks         EvaluationFeedback[]
@@ -211,6 +231,10 @@ model Evidence {
   detail      EvaluationDetail @relation(fields: [detailId], references: [id], onDelete: Cascade)
   fileName    String
   fileUrl     String           // Link tệp hoặc URL minh chứng
+  fileType    String           @default("LINK") // FILE | LINK
+  mimeType    String?
+  fileSize    Int?
+  fileData    Bytes?
   description String?
   createdAt   DateTime         @default(now())
 }
@@ -254,4 +278,18 @@ model ApprovalLog {
   newState      String
   comment       String?
   createdAt     DateTime       @default(now())
+}
+
+model Notification {
+  id         Int              @id @default(autoincrement())
+  employeeId Int
+  employee   Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  periodId   Int?
+  period     AppraisalPeriod? @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  title      String
+  message    String
+  type       String           @default("REMINDER") // REMINDER, SELF_SUBMITTED, MANAGER_REVIEWED, COMPLETED
+  isRead     Boolean          @default(false)
+  senderName String?
+  createdAt  DateTime         @default(now())
 }

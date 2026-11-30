@@ -23,7 +23,7 @@ export async function GET() {
       },
     });
 
-    if (!user) {
+    if (!user || (user.employee && user.employee.isActive === false)) {
       return NextResponse.json({ user: null });
     }
 
@@ -38,6 +38,7 @@ export async function GET() {
         fullName: user.employee?.fullName || user.username,
         email: user.employee?.email,
         phone: user.employee?.phone,
+        isActive: user.employee?.isActive ?? true,
         department: user.employee?.department,
         position: user.employee?.position,
         manager: user.employee?.manager,

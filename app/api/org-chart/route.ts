@@ -12,6 +12,7 @@ export async function GET() {
     const departments = await prisma.department.findMany({
       include: {
         employees: {
+          where: { isActive: true },
           include: {
             position: true,
             user: {
