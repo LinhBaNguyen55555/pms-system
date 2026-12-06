@@ -9,7 +9,15 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Chưa đăng nhập!' }, { status: 401 });
     }
 
-    const { currentPassword, newPassword } = await req.json();
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Dữ liệu gửi lên không đúng định dạng JSON!' }, { status: 400 });
+    }
+
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
 
     if (!currentPassword || !newPassword) {
       return NextResponse.json({ error: 'Vui lòng điền mật khẩu hiện tại và mật khẩu mới!' }, { status: 400 });

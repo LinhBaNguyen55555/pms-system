@@ -2,11 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import {
-  EVALUATION_FORM_INCLUDE,
+  fetchFullEvaluationForm,
   getPeriodLocks,
+  isDepartmentHeadEmployee,
   parsePositiveInt,
   resolveGrade,
+  type AuditChangeItem,
 } from '@/lib/evaluation-utils';
+import { attachApprovedGoalsToForms } from '@/lib/goal-utils';
+import type { Prisma } from '@prisma/client';
 
 // PUT: Hội đồng Nhân sự (HR) rà soát, hiệu chỉnh điểm chung cuộc, duyệt đề xuất đãi ngộ và chốt COMPLETED
 export async function PUT(
@@ -19,7 +23,7 @@ export async function PUT(
       return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
     }
     if (session.role !== 'HR') {
-      return NextResponse.json({ error: 'Chỉ Hội đồng Nhân sự (HR) mới có quyền phê duyệt chốt kết quả' }, { status: 403 });
+      return NextResponse.json({ error: 'Chỉ hội đồng nhân sự (HR) mới có quyền phê duyệt chốt kết quả' }, { status: 403 });
     }
 
     const { id } = await params;
@@ -32,23 +36,43 @@ export async function PUT(
     const councilNote = typeof body.councilNote === 'string' ? body.councilNote.trim() : '';
     const rewardDecisions = Array.isArray(body.rewardDecisions) ? body.rewardDecisions : [];
 
-    const form = await prisma.evaluationForm.findUnique({
-      where: { id: formId },
-      include: {
-        period: true,
-        employee: {
-          select: { id: true, code: true, fullName: true, managerId: true },
+    const [form, gradingScales] = await Promise.all([
+      prisma.evaluationForm.findUnique({
+        relationLoadStrategy: 'join',
+        where: { id: formId },
+        include: {
+          period: true,
+          employee: {
+            select: { id: true, code: true, fullName: true, managerId: true, position: { select: { code: true } }, user: { select: { role: { select: { name: true } } } } },
+          },
+          rewardProposals: true,
         },
-        rewardProposals: true,
-      },
-    });
+      }),
+      prisma.gradingScale.findMany({
+        orderBy: { minScore: 'desc' },
+      }),
+    ]);
 
     if (!form) {
       return NextResponse.json({ error: 'Không tìm thấy phiếu đánh giá' }, { status: 404 });
     }
 
+    if (form.period.status === 'DRAFT') {
+      return NextResponse.json(
+        { error: 'Kỳ đánh giá đang ở trạng thái nháp (DRAFT), chưa thể hiệu chỉnh hoặc chốt kết quả!' },
+        { status: 400 }
+      );
+    }
+    if (form.period.status === 'CLOSED') {
+      return NextResponse.json(
+        { error: 'Kỳ đánh giá đã khóa sổ chính thức (CLOSED), không thể hiệu chỉnh thêm!' },
+        { status: 403 }
+      );
+    }
+
     const canApproveDirectlyWithoutManager =
-      form.employee.managerId === null && form.status === 'SELF_SUBMITTED';
+      (form.employee.managerId === null || isDepartmentHeadEmployee(form.employee)) &&
+      form.status === 'SELF_SUBMITTED';
 
     if (
       form.status !== 'MANAGER_REVIEWED' &&
@@ -56,14 +80,13 @@ export async function PUT(
       !canApproveDirectlyWithoutManager
     ) {
       return NextResponse.json(
-        { error: 'Phiếu đánh giá phải được Trưởng bộ phận chấm đối chiếu xong trước khi Hội đồng chốt kết quả' },
+        { error: 'Phiếu đánh giá phải được trưởng bộ phận chấm đối chiếu xong trước khi hội đồng chốt kết quả' },
         { status: 400 }
       );
     }
 
-    const gradingScales = await prisma.gradingScale.findMany({
-      orderBy: { minScore: 'desc' },
-    });
+    const actionMode = body.action === 'CALIBRATE' ? 'CALIBRATE' : 'COMPLETE';
+    const nextStatus = actionMode === 'CALIBRATE' && form.status !== 'COMPLETED' ? form.status : 'COMPLETED';
 
     let finalScore: number;
     if (body.finalScore !== undefined && body.finalScore !== null && body.finalScore !== '') {
@@ -106,60 +129,116 @@ export async function PUT(
       decisionUpdates.push({ id: propId, status });
     }
 
-    const updatedForm = await prisma.$transaction(async (tx) => {
-      for (const dec of decisionUpdates) {
-        await tx.rewardProposal.update({
-          where: { id: dec.id },
-          data: { status: dec.status },
-        });
-      }
+    const approvedIds = decisionUpdates.filter((d) => d.status === 'APPROVED').map((d) => d.id);
+    const rejectedIds = decisionUpdates.filter((d) => d.status === 'REJECTED').map((d) => d.id);
 
-      await tx.approvalLog.create({
-        data: {
-          formId: form.id,
-          action: 'COUNCIL_APPROVE',
-          actorId: session.userId,
-          previousState: form.status,
-          newState: 'COMPLETED',
-          comment:
-            councilNote ||
-            `Hội đồng HR chốt điểm chung cuộc ${finalScore}/100 • Xếp loại chính thức Hạng ${finalGrade || '—'}`,
-        },
+    const prevScore = form.finalScore ?? form.managerTotalScore ?? form.selfTotalScore ?? null;
+    const prevGrade = form.finalGrade ?? null;
+    const changes: AuditChangeItem[] = [];
+    if (prevScore !== finalScore) {
+      changes.push({
+        label: 'Điểm chung cuộc (100)',
+        before: prevScore !== null ? `${prevScore}` : 'Chưa chấm',
+        after: `${finalScore}`,
       });
-
-      await tx.notification.create({
-        data: {
-          employeeId: form.employee.id,
-          periodId: form.periodId,
-          title: 'Hội đồng Nhân sự đã chốt kết quả đánh giá',
-          message: `Kết quả đánh giá kỳ "${form.period.name}" của bạn đã được Hội đồng Nhân sự chốt chính thức: ${finalScore}/100 điểm • Xếp loại Hạng ${finalGrade || '—'}.`,
-          type: 'COMPLETED',
-          senderName: session.fullName || 'Hội đồng Nhân sự',
-        },
+    }
+    if (prevGrade !== finalGrade) {
+      changes.push({
+        label: 'Xếp loại chính thức',
+        before: prevGrade || 'Chưa xếp',
+        after: finalGrade || '—',
       });
+    }
 
-      return tx.evaluationForm.update({
+    const diffSummary =
+      changes.length > 0 ? ` (${changes.map((c) => `${c.label}: ${c.before} → ${c.after}`).join('; ')})` : '';
+
+    const txOps: Prisma.PrismaPromise<unknown>[] = [
+      prisma.evaluationForm.update({
         where: { id: form.id },
         data: {
           finalScore,
           finalGrade,
           councilNote: councilNote || null,
-          status: 'COMPLETED',
+          status: nextStatus,
         },
-        include: EVALUATION_FORM_INCLUDE,
-      });
-    });
+      }),
+      prisma.approvalLog.create({
+        data: {
+          formId: form.id,
+          periodId: form.periodId,
+          action: actionMode === 'CALIBRATE' ? 'COUNCIL_CALIBRATE' : 'COUNCIL_APPROVE',
+          actorId: session.userId,
+          previousState: form.status,
+          newState: nextStatus,
+          comment:
+            (councilNote
+              ? `${councilNote}${diffSummary}`
+              : actionMode === 'CALIBRATE'
+              ? `Hội đồng HR cân chỉnh Bell-curve: ${finalScore}/100 • Hạng ${finalGrade || '—'}${diffSummary}`
+              : `Hội đồng HR chốt điểm chung cuộc ${finalScore}/100 • Xếp loại chính thức hạng ${finalGrade || '—'}${diffSummary}`),
+          changes: changes as unknown as Prisma.InputJsonValue,
+        },
+      }),
+    ];
+
+    if (approvedIds.length > 0) {
+      txOps.push(
+        prisma.rewardProposal.updateMany({
+          where: { id: { in: approvedIds }, formId: form.id },
+          data: { status: 'APPROVED' },
+        })
+      );
+    }
+    if (rejectedIds.length > 0) {
+      txOps.push(
+        prisma.rewardProposal.updateMany({
+          where: { id: { in: rejectedIds }, formId: form.id },
+          data: { status: 'REJECTED' },
+        })
+      );
+    }
+
+    if (actionMode === 'COMPLETE') {
+      txOps.push(
+        prisma.notification.create({
+          data: {
+            employeeId: form.employee.id,
+            periodId: form.periodId,
+            title: 'Hội đồng nhân sự đã chốt kết quả đánh giá',
+            message: `Kết quả đánh giá kỳ "${form.period.name}" của bạn đã được hội đồng nhân sự chốt chính thức: ${finalScore}/100 điểm • Xếp loại hạng ${finalGrade || '—'}.`,
+            type: 'COMPLETED',
+            senderName: session.fullName || 'Hội đồng nhân sự',
+          },
+        })
+      );
+    }
+
+    await prisma.$transaction(txOps);
+
+    const [updatedForm, goalsStub] = await Promise.all([
+      fetchFullEvaluationForm(form.id),
+      attachApprovedGoalsToForms([{ employeeId: form.employeeId, periodId: form.periodId }]),
+    ]);
+
+    if (!updatedForm) {
+      return NextResponse.json({ error: 'Không thể tải lại phiếu sau khi phê duyệt' }, { status: 500 });
+    }
 
     return NextResponse.json({
-      message: `Đã chốt kết quả chính thức cho ${form.employee.fullName}: ${finalScore}/100 • Hạng ${finalGrade || '—'}!`,
+      message:
+        actionMode === 'CALIBRATE'
+          ? `Đã lưu cân chỉnh thứ hạng cho ${form.employee.fullName}: ${finalScore}/100 • Hạng ${finalGrade || '—'}!`
+          : `Đã chốt kết quả chính thức cho ${form.employee.fullName}: ${finalScore}/100 • Hạng ${finalGrade || '—'}!`,
       form: {
         ...updatedForm,
+        approvedGoals: goalsStub[0]?.approvedGoals || [],
         ...getPeriodLocks(updatedForm.period, updatedForm.status),
       },
       gradingScales,
     });
   } catch (error) {
     console.error('Error finalizing council approval:', error);
-    return NextResponse.json({ error: 'Lỗi Hội đồng phê duyệt chốt kết quả' }, { status: 500 });
+    return NextResponse.json({ error: 'Lỗi hội đồng phê duyệt chốt kết quả' }, { status: 500 });
   }
 }

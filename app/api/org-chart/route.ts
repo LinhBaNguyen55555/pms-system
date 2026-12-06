@@ -10,14 +10,21 @@ export async function GET() {
     }
 
     const departments = await prisma.department.findMany({
+      relationLoadStrategy: 'join',
       include: {
         employees: {
           where: { isActive: true },
-          include: {
-            position: true,
+          select: {
+            id: true,
+            code: true,
+            fullName: true,
+            email: true,
+            phone: true,
+            managerId: true,
+            position: { select: { name: true, code: true } },
             user: {
-              include: {
-                role: true,
+              select: {
+                role: { select: { name: true } },
               },
             },
           },

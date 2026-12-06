@@ -2,11 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import {
+  buildBatchSelfDetailsQuery,
   computeWeightedScore,
-  EVALUATION_FORM_INCLUDE,
+  fetchFullEvaluationForm,
   getPeriodLocks,
   parsePositiveInt,
+  type AuditChangeItem,
 } from '@/lib/evaluation-utils';
+import { attachApprovedGoalsToForms } from '@/lib/goal-utils';
+import type { Prisma } from '@prisma/client';
 
 // PUT: Nhân viên lưu nháp hoặc nộp phiếu tự đánh giá cuối kỳ (US-07)
 export async function PUT(
@@ -25,7 +29,12 @@ export async function PUT(
       return NextResponse.json({ error: 'Mã phiếu đánh giá không hợp lệ' }, { status: 400 });
     }
 
-    const body = await request.json();
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Dữ liệu gửi lên không đúng định dạng JSON' }, { status: 400 });
+    }
     const action = body.action === 'SUBMIT' ? 'SUBMIT' : 'DRAFT';
     const incomingDetails = Array.isArray(body.details) ? body.details : null;
 
@@ -33,24 +42,30 @@ export async function PUT(
       return NextResponse.json({ error: 'Dữ liệu điểm chi tiết không hợp lệ' }, { status: 400 });
     }
 
-    const form = await prisma.evaluationForm.findUnique({
-      where: { id: formId },
-      include: {
-        period: true,
-        employee: {
-          select: {
-            id: true,
-            fullName: true,
-            code: true,
-            managerId: true,
+    const [form, gradingScales] = await Promise.all([
+      prisma.evaluationForm.findUnique({
+        relationLoadStrategy: 'join',
+        where: { id: formId },
+        include: {
+          period: true,
+          employee: {
+            select: {
+              id: true,
+              fullName: true,
+              code: true,
+              managerId: true,
+            },
+          },
+          details: {
+            include: { criterion: { select: { name: true } } },
+            orderBy: { id: 'asc' },
           },
         },
-        details: {
-          include: { criterion: true },
-          orderBy: { id: 'asc' },
-        },
-      },
-    });
+      }),
+      prisma.gradingScale.findMany({
+        orderBy: { minScore: 'desc' },
+      }),
+    ]);
 
     if (!form) {
       return NextResponse.json({ error: 'Không tìm thấy phiếu đánh giá' }, { status: 404 });
@@ -109,6 +124,12 @@ export async function PUT(
     });
 
     if (action === 'SUBMIT') {
+      if (mergedDetails.length === 0) {
+        return NextResponse.json(
+          { error: 'Phiếu đánh giá chưa có tiêu chí nào để nộp!' },
+          { status: 400 }
+        );
+      }
       const missing = mergedDetails.filter((d) => d.selfScore === null);
       if (missing.length > 0) {
         return NextResponse.json(
@@ -123,66 +144,113 @@ export async function PUT(
     );
 
     const nextStatus = action === 'SUBMIT' ? 'SELF_SUBMITTED' : 'DRAFT';
+    const batchPatches = mergedDetails
+      .filter((item) => scoreUpdates.has(item.id))
+      .map((item) => {
+        const patch = scoreUpdates.get(item.id)!;
+        return {
+          id: item.id,
+          selfScore: patch.selfScore,
+          hasNote: patch.note !== undefined,
+          note: patch.note ?? null,
+        };
+      });
 
-    const updatedForm = await prisma.$transaction(async (tx) => {
-      for (const item of mergedDetails) {
-        if (scoreUpdates.has(item.id)) {
-          await tx.evaluationDetail.update({
-            where: { id: item.id },
-            data: {
-              selfScore: item.selfScore,
-              note: item.note,
-            },
-          });
-        }
-      }
-
-      if (action === 'SUBMIT') {
-        await tx.approvalLog.create({
-          data: {
-            formId: form.id,
-            action: 'SELF_SUBMIT',
-            actorId: session.userId,
-            previousState: form.status,
-            newState: nextStatus,
-            comment: `Nhân viên nộp bản tự đánh giá (Điểm quy đổi: ${selfTotalScore ?? 0}/100)`,
-          },
+    const scoreChanges: AuditChangeItem[] = [];
+    for (const d of form.details) {
+      const patch = scoreUpdates.get(d.id);
+      if (patch && patch.selfScore !== d.selfScore) {
+        scoreChanges.push({
+          label: `Tiêu chí tự chấm: ${d.criterion.name}`,
+          before: d.selfScore !== null ? `${d.selfScore}/5` : 'Chưa chấm',
+          after: patch.selfScore !== null ? `${patch.selfScore}/5` : 'Trống',
         });
-
-        if (form.employee.managerId) {
-          await tx.notification.create({
-            data: {
-              employeeId: form.employee.managerId,
-              periodId: form.periodId,
-              title: 'Nhân viên đã nộp phiếu tự đánh giá',
-              message: `${form.employee.fullName} (${form.employee.code}) đã nộp bản tự đánh giá kỳ "${form.period.name}" (${selfTotalScore ?? 0}/100 điểm). Vui lòng chấm điểm đối chiếu.`,
-              type: 'SELF_SUBMITTED',
-              senderName: form.employee.fullName,
-            },
-          });
-        }
       }
+    }
+    if (form.selfTotalScore !== selfTotalScore) {
+      scoreChanges.push({
+        label: 'Tổng điểm tự chấm (100)',
+        before: form.selfTotalScore !== null ? `${form.selfTotalScore}` : 'Chưa chấm',
+        after: selfTotalScore !== null ? `${selfTotalScore}` : '—',
+      });
+    }
 
-      return tx.evaluationForm.update({
+    const batchDetailsQuery = buildBatchSelfDetailsQuery(form.id, batchPatches);
+    const txOps: Prisma.PrismaPromise<unknown>[] = [];
+    if (batchDetailsQuery) txOps.push(batchDetailsQuery);
+    txOps.push(
+      prisma.evaluationForm.update({
         where: { id: form.id },
         data: {
           selfTotalScore,
           status: nextStatus,
         },
-        include: EVALUATION_FORM_INCLUDE,
-      });
-    });
+      })
+    );
 
-    const gradingScales = await prisma.gradingScale.findMany({
-      orderBy: { minScore: 'desc' },
-    });
+    if (action === 'SUBMIT' || scoreChanges.length > 0) {
+      const diffSummary =
+        scoreChanges.length > 0
+          ? ` (${scoreChanges.map((c) => `${c.label}: ${c.before} → ${c.after}`).slice(0, 4).join('; ')})`
+          : '';
+
+      txOps.push(
+        prisma.approvalLog.create({
+          data: {
+            formId: form.id,
+            periodId: form.periodId,
+            action: action === 'SUBMIT' ? 'SELF_SUBMIT' : 'SELF_SCORE_EDIT',
+            actorId: session.userId,
+            previousState: form.status,
+            newState: nextStatus,
+            comment:
+              action === 'SUBMIT'
+                ? `Nhân viên nộp bản tự đánh giá (điểm quy đổi: ${selfTotalScore ?? 0}/100)${diffSummary}`
+                : `Lưu nháp chỉnh sửa điểm tự chấm${diffSummary}`,
+            changes: scoreChanges as unknown as Prisma.InputJsonValue,
+          },
+        })
+      );
+    }
+
+    if (action === 'SUBMIT' && form.employee.managerId) {
+      txOps.push(
+        prisma.notification.create({
+          data: {
+            employeeId: form.employee.managerId,
+            periodId: form.periodId,
+            title: 'Nhân viên đã nộp phiếu tự đánh giá',
+            message: `${form.employee.fullName} (${form.employee.code}) đã nộp bản tự đánh giá kỳ "${form.period.name}" (${selfTotalScore ?? 0}/100 điểm). Vui lòng chấm điểm đối chiếu.`,
+            type: 'SELF_SUBMITTED',
+            senderName: form.employee.fullName,
+          },
+        })
+      );
+    }
+
+    await prisma.$transaction(txOps);
+
+    const [updatedForm, goalsStub] = await Promise.all([
+      fetchFullEvaluationForm(form.id),
+      attachApprovedGoalsToForms([{ employeeId: form.employeeId, periodId: form.periodId }]),
+    ]);
+
+    if (!updatedForm) {
+      return NextResponse.json({ error: 'Không thể tải lại phiếu sau khi lưu' }, { status: 500 });
+    }
+
+    const enrichedForm = {
+      ...updatedForm,
+      approvedGoals: goalsStub[0]?.approvedGoals || [],
+      ...getPeriodLocks(updatedForm.period, updatedForm.status),
+    };
 
     return NextResponse.json({
       message:
         action === 'SUBMIT'
-          ? 'Đã nộp phiếu tự đánh giá thành công! Biểu mẫu đã được khóa và chuyển cho Quản lý trực tiếp.'
+          ? 'Đã nộp phiếu tự đánh giá thành công! Biểu mẫu đã được khóa và chuyển cho quản lý trực tiếp.'
           : 'Đã lưu bản nháp tự đánh giá thành công!',
-      form: updatedForm,
+      form: enrichedForm,
       gradingScales,
       ...getPeriodLocks(updatedForm.period, updatedForm.status),
     });

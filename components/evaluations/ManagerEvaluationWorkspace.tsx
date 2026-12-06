@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   App,
   Button,
@@ -26,11 +26,13 @@ import {
   Eye,
   FileText,
   Lock,
+  MessageSquareWarning,
   RefreshCw,
   Save,
   Send,
   Star,
 } from 'lucide-react';
+import DirectCommentButton from '@/components/comments/DirectCommentButton';
 import {
   computeWeightedScoreClient,
   formatFileSize,
@@ -44,6 +46,7 @@ import {
   type RewardType,
 } from './types';
 import ApprovedGoalsReference from '@/components/goals/ApprovedGoalsReference';
+import AppealResolutionWorkspace from './AppealResolutionWorkspace';
 
 interface PeriodOption {
   id: number;
@@ -82,6 +85,8 @@ export default function ManagerEvaluationWorkspace({
 }: ManagerEvaluationWorkspaceProps) {
   const { message } = App.useApp();
 
+  const [workspaceTab, setWorkspaceTab] = useState<'scoring' | 'appeals'>('scoring');
+  const [pendingAppealCount, setPendingAppealCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [forms, setForms] = useState<EvaluationFormRecord[]>([]);
   const [missingSubs, setMissingSubs] = useState<MissingSubordinate[]>([]);
@@ -107,6 +112,9 @@ export default function ManagerEvaluationWorkspace({
   const [savingAction, setSavingAction] = useState<'DRAFT' | 'SUBMIT' | null>(null);
   const [expandedRubricDetailId, setExpandedRubricDetailId] = useState<number | null>(null);
 
+  const loadedPeriodRef = useRef<number | null>(null);
+  const hasLoadedOnceRef = useRef(false);
+
   const loadTeamEvaluations = useCallback(async () => {
     setLoading(true);
     try {
@@ -118,6 +126,8 @@ export default function ManagerEvaluationWorkspace({
         setMissingSubs(data.missingFormSubordinates || []);
         setGradingScales(data.gradingScales || []);
         if (data.summary) setSummary(data.summary);
+        loadedPeriodRef.current = data.period?.id ?? null;
+        hasLoadedOnceRef.current = true;
       } else {
         message.error(data.error || 'Lỗi tải danh sách phiếu đánh giá đội ngũ');
       }
@@ -129,6 +139,13 @@ export default function ManagerEvaluationWorkspace({
   }, [selectedPeriodId, message]);
 
   useEffect(() => {
+    if (
+      hasLoadedOnceRef.current &&
+      selectedPeriodId !== null &&
+      selectedPeriodId === loadedPeriodRef.current
+    ) {
+      return;
+    }
     let ignore = false;
     const qs = selectedPeriodId ? `?periodId=${selectedPeriodId}` : '';
     fetch(`/api/evaluations/team${qs}`)
@@ -140,6 +157,8 @@ export default function ManagerEvaluationWorkspace({
           setMissingSubs(data.missingFormSubordinates || []);
           setGradingScales(data.gradingScales || []);
           if (data.summary) setSummary(data.summary);
+          loadedPeriodRef.current = data.period?.id ?? null;
+          hasLoadedOnceRef.current = true;
         } else {
           message.error(data.error || 'Lỗi tải danh sách phiếu đánh giá đội ngũ');
         }
@@ -154,6 +173,23 @@ export default function ManagerEvaluationWorkspace({
       ignore = true;
     };
   }, [selectedPeriodId, message]);
+
+  useEffect(() => {
+    let ignore = false;
+    fetch('/api/evaluations/feedbacks?periodId=ALL')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!ignore && data?.counts) {
+          setPendingAppealCount(data.counts.pending || 0);
+        }
+      })
+      .catch(() => {
+        // Silent background badge count fetch
+      });
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   const openReviewDrawer = (form: EvaluationFormRecord) => {
     setReviewingForm(form);
@@ -210,7 +246,7 @@ export default function ManagerEvaluationWorkspace({
 
     if (action === 'SUBMIT') {
       if (mgrScoredCount < reviewingForm.details.length) {
-        message.warning('Vui lòng chấm đủ điểm cho toàn bộ tiêu chí trước khi gửi lên Hội đồng!');
+        message.warning('Vui lòng chấm đủ điểm cho toàn bộ tiêu chí trước khi gửi lên hội đồng!');
         return;
       }
       if (!managerNote.trim()) {
@@ -478,6 +514,16 @@ export default function ManagerEvaluationWorkspace({
                 {record.note}
               </div>
             )}
+            <div>
+              <DirectCommentButton
+                targetType="EVALUATION_DETAIL"
+                targetId={record.id}
+                targetTitle={record.criterion.name}
+                initialCount={record._count?.discussionComments ?? 0}
+                readOnly={reviewingForm?.period?.status === 'CLOSED'}
+                label="Trao đổi tiêu chí"
+              />
+            </div>
           </div>
         );
       },
@@ -496,21 +542,31 @@ export default function ManagerEvaluationWorkspace({
             {evs.map((ev) => (
               <div
                 key={ev.id}
-                className="p-2 rounded-lg bg-slate-50 border border-slate-200 space-y-0.5"
+                className="p-2 rounded-lg bg-slate-50 border border-slate-200 space-y-1"
               >
-                <a
-                  href={ev.fileUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline"
-                >
-                  {ev.fileType === 'FILE' ? (
-                    <FileText className="w-3.5 h-3.5 shrink-0 text-indigo-600" />
-                  ) : (
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
-                  )}
-                  <span className="truncate">{ev.fileName}</span>
-                </a>
+                <div className="flex items-center justify-between gap-1.5">
+                  <a
+                    href={ev.fileUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline min-w-0 flex-1"
+                  >
+                    {ev.fileType === 'FILE' ? (
+                      <FileText className="w-3.5 h-3.5 shrink-0 text-indigo-600" />
+                    ) : (
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
+                    )}
+                    <span className="truncate">{ev.fileName}</span>
+                  </a>
+                  <DirectCommentButton
+                    targetType="EVIDENCE"
+                    targetId={ev.id}
+                    targetTitle={ev.fileName}
+                    initialCount={ev._count?.discussionComments ?? 0}
+                    readOnly={reviewingForm?.period?.status === 'CLOSED'}
+                    compact
+                  />
+                </div>
                 {ev.fileSize ? (
                   <div className="text-[11px] text-slate-500 tabular-nums">
                     Dung lượng: {formatFileSize(ev.fileSize)}
@@ -526,7 +582,7 @@ export default function ManagerEvaluationWorkspace({
       },
     },
     {
-      title: '3. Điểm Trưởng bộ phận chấm',
+      title: '3. Điểm trưởng bộ phận chấm',
       key: 'managerCol',
       width: 215,
       render: (_, record) => {
@@ -561,81 +617,128 @@ export default function ManagerEvaluationWorkspace({
 
   return (
     <div className="glass-card p-6 rounded-2xl space-y-5">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200/80">
-        <div>
-          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 m-0">
-            <ClipboardCheck className="w-5 h-5 text-indigo-600" />
-            Chấm điểm đối chiếu & Đề xuất đãi ngộ đội ngũ trực thuộc
-          </h3>
-          <p className="text-xs text-slate-600 mt-0.5 m-0">
-            Đối chiếu song song điểm tự chấm và minh chứng của nhân viên, chấm điểm, nhận xét bắt buộc và chuyển lên Hội đồng Nhân sự.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Select
-            value={selectedPeriodId ?? undefined}
-            onChange={onSelectPeriod}
-            placeholder="Chọn kỳ đánh giá"
-            className="w-72"
-            options={periods.map((p) => ({
-              value: p.id,
-              label: `${p.name} (${p.status})`,
-            }))}
-          />
-          <Button
-            icon={<RefreshCw className="w-4 h-4" />}
-            loading={loading}
-            onClick={loadTeamEvaluations}
-            className="rounded-xl"
+      {/* Switcher: Chấm điểm kỳ này vs Phiên phúc khảo */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
+          <button
+            type="button"
+            onClick={() => setWorkspaceTab('scoring')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+              workspaceTab === 'scoring'
+                ? 'bg-white text-indigo-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
           >
-            Làm mới
-          </Button>
+            <ClipboardCheck className="w-3.5 h-3.5" />
+            Chấm điểm đối chiếu đội ngũ
+          </button>
+          <button
+            type="button"
+            onClick={() => setWorkspaceTab('appeals')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+              workspaceTab === 'appeals'
+                ? 'bg-white text-indigo-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <MessageSquareWarning className="w-3.5 h-3.5" />
+            Phiên phúc khảo đội ngũ
+            {pendingAppealCount > 0 && (
+              <Tag color="orange" className="m-0 text-[11px] font-bold rounded-full px-1.5 tabular-nums">
+                {pendingAppealCount}
+              </Tag>
+            )}
+          </button>
         </div>
       </div>
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-center">
-          <div className="text-xs font-semibold text-slate-600">Tổng phiếu kỳ này</div>
-          <div className="text-xl font-black text-slate-900 tabular-nums mt-0.5">{summary.total}</div>
-        </div>
-        <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-center">
-          <div className="text-xs font-semibold text-blue-700">NV đã tự chấm (Chờ QL)</div>
-          <div className="text-xl font-black text-blue-800 tabular-nums mt-0.5">{summary.selfSubmitted}</div>
-        </div>
-        <div className="p-3.5 rounded-xl bg-cyan-50 border border-cyan-200 text-center">
-          <div className="text-xs font-semibold text-cyan-800">QL đã gửi lên HR</div>
-          <div className="text-xl font-black text-cyan-900 tabular-nums mt-0.5">{summary.managerReviewed}</div>
-        </div>
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
-          <div className="text-xs font-semibold text-emerald-700">Hội đồng đã chốt</div>
-          <div className="text-xl font-black text-emerald-800 tabular-nums mt-0.5">{summary.completed}</div>
-        </div>
-      </div>
+      {workspaceTab === 'appeals' ? (
+        <AppealResolutionWorkspace
+          mode="MANAGER"
+          periods={periods}
+          onDataChanged={loadTeamEvaluations}
+          onPendingCountChange={setPendingAppealCount}
+        />
+      ) : (
+        <>
+          {/* Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200/80">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 m-0">
+                <ClipboardCheck className="w-5 h-5 text-indigo-600" />
+                Chấm điểm đối chiếu & Đề xuất đãi ngộ đội ngũ trực thuộc
+              </h3>
+              <p className="text-xs text-slate-600 mt-0.5 m-0">
+                Đối chiếu song song điểm tự chấm và minh chứng của nhân viên, chấm điểm, nhận xét bắt buộc và chuyển lên hội đồng nhân sự.
+              </p>
+            </div>
 
-      {missingSubs.length > 0 && (
-        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-          <span>
-            Có <strong>{missingSubs.length}</strong> nhân sự trực thuộc chưa được HR phát hành phiếu trong kỳ này (
-            {missingSubs.map((m) => m.fullName).join(', ')}).
-          </span>
-        </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Select
+                value={selectedPeriodId ?? undefined}
+                onChange={onSelectPeriod}
+                popupMatchSelectWidth={false}
+                placeholder="Chọn kỳ đánh giá"
+                className="w-72"
+                options={periods.map((p) => ({
+                  value: p.id,
+                  label: `${p.name} (${p.status})`,
+                }))}
+              />
+              <Button
+                icon={<RefreshCw className="w-4 h-4" />}
+                loading={loading}
+                onClick={loadTeamEvaluations}
+                className="rounded-xl"
+              >
+                Làm mới
+              </Button>
+            </div>
+          </div>
+
+          {/* Summary Cards */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-center">
+              <div className="text-xs font-semibold text-slate-600">Tổng phiếu kỳ này</div>
+              <div className="text-xl font-black text-slate-900 tabular-nums mt-0.5">{summary.total}</div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-center">
+              <div className="text-xs font-semibold text-blue-700">NV đã tự chấm (chờ QL)</div>
+              <div className="text-xl font-black text-blue-800 tabular-nums mt-0.5">{summary.selfSubmitted}</div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-cyan-50 border border-cyan-200 text-center">
+              <div className="text-xs font-semibold text-cyan-800">QL đã gửi lên HR</div>
+              <div className="text-xl font-black text-cyan-900 tabular-nums mt-0.5">{summary.managerReviewed}</div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
+              <div className="text-xs font-semibold text-emerald-700">Hội đồng đã chốt</div>
+              <div className="text-xl font-black text-emerald-800 tabular-nums mt-0.5">{summary.completed}</div>
+            </div>
+          </div>
+
+          {missingSubs.length > 0 && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                Có <strong>{missingSubs.length}</strong> nhân sự trực thuộc chưa được HR phát hành phiếu trong kỳ này (
+                {missingSubs.map((m) => m.fullName).join(', ')}).
+              </span>
+            </div>
+          )}
+
+          {/* Forms Table */}
+          <Table
+            bordered
+            rowKey="id"
+            loading={loading}
+            columns={teamColumns}
+            dataSource={forms}
+            pagination={{ pageSize: 8 }}
+            scroll={{ x: 980 }}
+            size="middle"
+          />
+        </>
       )}
-
-      {/* Forms Table */}
-      <Table
-        bordered
-        rowKey="id"
-        loading={loading}
-        columns={teamColumns}
-        dataSource={forms}
-        pagination={{ pageSize: 8 }}
-        scroll={{ x: 980 }}
-        size="middle"
-      />
 
       {/* Drawer: Chấm điểm đối chiếu 3 cột & Đề xuất đãi ngộ */}
       <Drawer
@@ -669,7 +772,7 @@ export default function ManagerEvaluationWorkspace({
               <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 flex items-center gap-2 text-xs text-slate-700">
                 <Lock className="w-4 h-4 text-slate-600 shrink-0" />
                 <span>
-                  Phiếu đã ở chế độ chỉ đọc (đã quá hạn Trưởng bộ phận duyệt, kỳ đã đóng hoặc Hội đồng đã chốt).
+                  Phiếu đã ở chế độ chỉ đọc (đã quá hạn trưởng bộ phận duyệt, kỳ đã đóng hoặc hội đồng đã chốt).
                 </span>
               </div>
             )}
@@ -701,10 +804,10 @@ export default function ManagerEvaluationWorkspace({
             <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-50/70 to-blue-50/70 border border-indigo-200 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <div className="text-xs font-bold text-indigo-800 uppercase">
-                  Kết quả Trưởng bộ phận chấm & Xếp loại dự kiến
+                  Kết quả trưởng bộ phận chấm & Xếp loại dự kiến
                 </div>
                 <div className="text-xs text-slate-600 mt-0.5">
-                  Tự động tính từ điểm mức 1–5 nhân trọng số (%) và đối chiếu với Thang xếp loại A/B/C/D.
+                  Tự động tính từ điểm mức 1–5 nhân trọng số (%) và đối chiếu với thang xếp loại A/B/C/D.
                 </div>
               </div>
 
@@ -739,10 +842,10 @@ export default function ManagerEvaluationWorkspace({
             {/* Mandatory Manager Detailed Review (5.2) */}
             <div className="space-y-2">
               <div className="text-xs font-bold text-slate-900">
-                Nhận xét chi tiết của Trưởng bộ phận (*)
+                Nhận xét chi tiết của trưởng bộ phận (*)
               </div>
               <p className="text-xs text-slate-600 m-0">
-                Bắt buộc đánh giá đầy đủ 3 khía cạnh: Thái độ làm việc, Hiệu suất thực tế và Định hướng phát triển tiếp theo.
+                Bắt buộc đánh giá đầy đủ 3 khía cạnh: thái độ làm việc, hiệu suất thực tế và định hướng phát triển tiếp theo.
               </p>
               <Input.TextArea
                 disabled={isDrawerLocked}
@@ -758,7 +861,7 @@ export default function ManagerEvaluationWorkspace({
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
               <div className="flex items-center gap-2 font-bold text-sm text-slate-900">
                 <Award className="w-4 h-4 text-amber-600" />
-                Đề xuất Chế độ Đãi ngộ gửi Hội đồng Nhân sự (tùy chọn 0, 1 hoặc nhiều phương án)
+                Đề xuất chế độ đãi ngộ gửi hội đồng nhân sự (tùy chọn 0, 1 hoặc nhiều phương án)
               </div>
 
               <div className="space-y-3">
@@ -820,7 +923,7 @@ export default function ManagerEvaluationWorkspace({
                   </Button>
 
                   <Popconfirm
-                    title="Chuyển phiếu đánh giá lên Hội đồng Nhân sự?"
+                    title="Chuyển phiếu đánh giá lên hội đồng nhân sự?"
                     description={`Điểm QL: ${liveManagerTotal ?? 0}/100 • Xếp loại dự kiến: Hạng ${livePredictedGrade?.grade || '—'}`}
                     okText="Xác nhận gửi"
                     cancelText="Kiểm tra lại"
@@ -833,7 +936,7 @@ export default function ManagerEvaluationWorkspace({
                       disabled={savingAction === 'DRAFT'}
                       className="h-10 rounded-xl font-semibold bg-indigo-600"
                     >
-                      Hoàn tất & Gửi lên Hội đồng Nhân sự
+                      Hoàn tất &amp; Gửi lên hội đồng nhân sự
                     </Button>
                   </Popconfirm>
                 </Space>

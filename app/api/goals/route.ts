@@ -48,6 +48,7 @@ export async function GET(request: NextRequest) {
     }
 
     const goals = await prisma.employeeGoal.findMany({
+      relationLoadStrategy: 'join',
       where: {
         employeeId: session.employeeId,
         periodId: targetPeriod.id,
@@ -79,8 +80,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Chưa đăng nhập hoặc thiếu hồ sơ nhân sự' }, { status: 401 });
     }
 
-    const body = await request.json();
-    const periodId = parsePositiveInt(body?.periodId);
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Dữ liệu gửi lên không đúng định dạng JSON' }, { status: 400 });
+    }
+    const periodId = parsePositiveInt(body?.periodId as string | number | null | undefined);
     if (!periodId) {
       return NextResponse.json({ error: 'Mã kỳ đánh giá không hợp lệ' }, { status: 400 });
     }
@@ -93,7 +99,7 @@ export async function POST(request: NextRequest) {
     const lockState = getGoalPeriodState(period);
     if (lockState.isGoalLocked) {
       return NextResponse.json(
-        { error: 'Kỳ đánh giá đã đóng hoặc hết hạn đăng ký mục tiêu KPI đầu kỳ!' },
+        { error: 'Kỳ đánh giá chưa mở chính thức, đã đóng hoặc hết hạn đăng ký mục tiêu KPI đầu kỳ!' },
         { status: 403 }
       );
     }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { parsePositiveInt } from '@/lib/evaluation-utils';
 
 // GET: Bảng Dashboard theo dõi tiến độ nộp phiếu có phân quyền phạm vi HR vs MANAGER (US-03.4)
 export async function GET(
@@ -15,20 +16,54 @@ export async function GET(
 
     if (session.role !== 'HR' && session.role !== 'MANAGER') {
       return NextResponse.json(
-        { error: 'Chỉ Trưởng bộ phận hoặc Hội đồng Nhân sự (HR) mới có quyền xem tiến độ đánh giá' },
+        { error: 'Chỉ trưởng bộ phận hoặc hội đồng nhân sự (HR) mới có quyền xem tiến độ đánh giá' },
         { status: 403 }
       );
     }
 
     const { id } = await params;
-    const periodId = parseInt(id, 10);
-    if (isNaN(periodId)) {
+    const periodId = parsePositiveInt(id);
+    if (!periodId) {
       return NextResponse.json({ error: 'Mã kỳ đánh giá không hợp lệ' }, { status: 400 });
     }
 
-    const period = await prisma.appraisalPeriod.findUnique({
-      where: { id: periodId },
-    });
+    // HR xem toàn công ty; MANAGER chỉ xem nhân sự trực thuộc quyền quản lý của mình
+    const empWhere =
+      session.role === 'MANAGER'
+        ? { isActive: true, managerId: session.employeeId ?? -1 }
+        : { isActive: true };
+
+    const [period, departments] = await Promise.all([
+      prisma.appraisalPeriod.findUnique({ where: { id: periodId } }),
+      prisma.department.findMany({
+        relationLoadStrategy: 'join',
+        include: {
+          employees: {
+            where: empWhere,
+            select: {
+              id: true,
+              code: true,
+              fullName: true,
+              email: true,
+              position: { select: { name: true, code: true } },
+              evaluationForms: {
+                where: { periodId },
+                select: {
+                  id: true,
+                  status: true,
+                  selfTotalScore: true,
+                  managerTotalScore: true,
+                  finalGrade: true,
+                  updatedAt: true,
+                },
+              },
+            },
+            orderBy: { code: 'asc' },
+          },
+        },
+        orderBy: { name: 'asc' },
+      }),
+    ]);
 
     if (!period) {
       return NextResponse.json({ error: 'Không tìm thấy kỳ đánh giá' }, { status: 404 });
@@ -43,31 +78,6 @@ export async function GET(
 
     const daysUntilSelfDeadline = Math.ceil((selfDeadline.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
     const daysUntilMgrDeadline = Math.ceil((mgrDeadline.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-
-    // HR xem toàn công ty; MANAGER chỉ xem nhân sự trực thuộc quyền quản lý của mình
-    const empWhere =
-      session.role === 'MANAGER'
-        ? { isActive: true, managerId: session.employeeId ?? -1 }
-        : { isActive: true };
-
-    const departments = await prisma.department.findMany({
-      include: {
-        employees: {
-          where: empWhere,
-          include: {
-            position: true,
-            evaluationForms: {
-              where: { periodId },
-              include: {
-                template: true,
-              },
-            },
-          },
-          orderBy: { code: 'asc' },
-        },
-      },
-      orderBy: { name: 'asc' },
-    });
 
     const visibleDepartments =
       session.role === 'MANAGER'
@@ -110,10 +120,10 @@ export async function GET(
 
       for (const s of staffList) {
         if (s.formId) totalForms++;
-        if (s.status === 'NOT_STARTED') {
+        if (s.status === 'NOT_STARTED' || s.status === 'DRAFT') {
           notStarted++;
           notStartedTotal++;
-        } else if (s.status === 'SELF_SUBMITTED' || s.status === 'DRAFT') {
+        } else if (s.status === 'SELF_SUBMITTED') {
           selfSubmitted++;
           selfSubmittedTotal++;
         } else if (s.status === 'MANAGER_REVIEWED' || s.status === 'COMPLETED') {

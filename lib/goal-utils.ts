@@ -1,4 +1,4 @@
-import type { GoalStatus, Prisma } from '@prisma/client';
+import type { GoalSource, GoalStatus, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { parsePositiveInt } from '@/lib/evaluation-utils';
 
@@ -41,7 +41,56 @@ export const EMPLOYEE_GOAL_INCLUDE = {
       fullName: true,
     },
   },
+  assignedBy: {
+    select: {
+      id: true,
+      code: true,
+      fullName: true,
+    },
+  },
+  catalogItem: {
+    select: {
+      id: true,
+      issueContext: true,
+      departmentId: true,
+    },
+  },
+  _count: {
+    select: {
+      discussionComments: true,
+    },
+  },
 } satisfies Prisma.EmployeeGoalInclude;
+
+export const GOAL_CATALOG_INCLUDE = {
+  period: {
+    select: {
+      id: true,
+      name: true,
+      status: true,
+      goalDeadline: true,
+    },
+  },
+  department: {
+    select: {
+      id: true,
+      name: true,
+      code: true,
+    },
+  },
+  createdBy: {
+    select: {
+      id: true,
+      code: true,
+      fullName: true,
+    },
+  },
+  _count: {
+    select: {
+      pickedGoals: true,
+    },
+  },
+} satisfies Prisma.GoalCatalogInclude;
 
 export type EmployeeGoalWithRelations = Prisma.EmployeeGoalGetPayload<{
   include: typeof EMPLOYEE_GOAL_INCLUDE;
@@ -57,6 +106,10 @@ export function serializeGoal(goal: {
   weight: Prisma.Decimal | number | string;
   dueDate: Date | string;
   status: GoalStatus | string;
+  source?: GoalSource | string;
+  catalogItemId?: number | null;
+  issueContext?: string | null;
+  assignedById?: number | null;
   reviewNote: string | null;
   reviewedById: number | null;
   reviewedAt: Date | string | null;
@@ -66,10 +119,40 @@ export function serializeGoal(goal: {
   period?: unknown;
   employee?: unknown;
   reviewedBy?: { id: number; code: string; fullName: string } | null;
+  assignedBy?: { id: number; code: string; fullName: string } | null;
+  catalogItem?: { id: number; issueContext: string; departmentId: number | null } | null;
+  _count?: { discussionComments: number };
 }) {
   return {
     ...goal,
     weight: Number(goal.weight),
+    commentCount: goal._count?.discussionComments ?? 0,
+  };
+}
+
+export function serializeGoalCatalog(item: {
+  id: number;
+  periodId: number;
+  departmentId: number | null;
+  createdById: number;
+  issueContext: string;
+  title: string;
+  description: string | null;
+  expectedOutput: string;
+  suggestedWeight: Prisma.Decimal | number | string;
+  defaultDueDate: Date | string;
+  isActive: boolean;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+  period?: unknown;
+  department?: { id: number; name: string; code: string } | null;
+  createdBy?: { id: number; code: string; fullName: string } | null;
+  _count?: { pickedGoals: number };
+}) {
+  return {
+    ...item,
+    suggestedWeight: Number(item.suggestedWeight),
+    pickedCount: item._count?.pickedGoals ?? 0,
   };
 }
 
@@ -79,12 +162,14 @@ export function getGoalPeriodState(period: {
 }) {
   const now = new Date();
   const isClosed = period.status === 'CLOSED';
+  const isDraft = period.status === 'DRAFT';
   const isPastGoalDeadline = Boolean(
     period.goalDeadline && now > new Date(period.goalDeadline)
   );
-  const isGoalLocked = isClosed || isPastGoalDeadline;
+  const isGoalLocked = isClosed || isDraft || isPastGoalDeadline;
 
   return {
+    isDraft,
     isClosed,
     isPastGoalDeadline,
     isGoalLocked,
@@ -161,6 +246,18 @@ export async function resolveTargetPeriod(periodIdParam?: string | number | null
   return { error: null, status: 200 as const, period };
 }
 
+export function parsePositiveIntArray(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const result = new Set<number>();
+  for (const item of raw) {
+    if (typeof item === 'number' || typeof item === 'string') {
+      const parsed = parsePositiveInt(item);
+      if (parsed !== null) result.add(parsed);
+    }
+  }
+  return Array.from(result);
+}
+
 export function validateGoalPayload(body: Record<string, unknown>):
   | {
       ok: true;
@@ -208,6 +305,53 @@ export function validateGoalPayload(body: Record<string, unknown>):
   };
 }
 
+export function validateCatalogItemPayload(body: Record<string, unknown>):
+  | {
+      ok: true;
+      data: {
+        title: string;
+        description: string | null;
+        expectedOutput: string;
+        suggestedWeight: number;
+        defaultDueDate: Date;
+      };
+    }
+  | { ok: false; error: string } {
+  const title = typeof body.title === 'string' ? body.title.trim() : '';
+  const descriptionRaw = typeof body.description === 'string' ? body.description.trim() : '';
+  const expectedOutput =
+    typeof body.expectedOutput === 'string' ? body.expectedOutput.trim() : '';
+  const weightNum = Number(body.suggestedWeight ?? body.weight ?? 25);
+  const dueDate = new Date(String(body.defaultDueDate ?? body.dueDate ?? ''));
+
+  if (!title) {
+    return { ok: false, error: 'Tên công việc / mục tiêu KPI không được để trống' };
+  }
+  if (title.length > 200) {
+    return { ok: false, error: 'Tên mục tiêu KPI tối đa 200 ký tự' };
+  }
+  if (!expectedOutput) {
+    return { ok: false, error: 'Kết quả đầu ra / chỉ tiêu cần đạt không được để trống' };
+  }
+  if (!Number.isFinite(weightNum) || weightNum <= 0 || weightNum > 100) {
+    return { ok: false, error: 'Tỷ trọng gợi ý phải lớn hơn 0% và không vượt quá 100%' };
+  }
+  if (Number.isNaN(dueDate.getTime())) {
+    return { ok: false, error: 'Hạn hoàn thành dự kiến không hợp lệ' };
+  }
+
+  return {
+    ok: true,
+    data: {
+      title,
+      description: descriptionRaw || null,
+      expectedOutput,
+      suggestedWeight: Math.round(weightNum * 100) / 100,
+      defaultDueDate: dueDate,
+    },
+  };
+}
+
 /**
  * Shared atomic review helper for single-goal and per-employee batch review by Direct Manager (US-05).
  */
@@ -250,7 +394,7 @@ export async function executeManagerGoalReview(params: {
       return {
         ok: false as const,
         status: 400,
-        error: 'Chỉ có thể xử lý các mục tiêu đang ở trạng thái Chờ phê duyệt (SUBMITTED)!',
+        error: 'Chỉ có thể xử lý các mục tiêu đang ở trạng thái chờ phê duyệt (SUBMITTED)!',
       };
     }
   }
@@ -323,25 +467,46 @@ export async function executeManagerGoalReview(params: {
  */
 export async function attachApprovedGoalsToForms<
   T extends { employeeId: number; periodId: number },
->(forms: T[]) {
+>(
+  forms: T[],
+  preloadedGoals?: Awaited<ReturnType<typeof prisma.employeeGoal.findMany<{
+    include: {
+      reviewedBy: { select: { id: true; code: true; fullName: true } };
+      assignedBy: { select: { id: true; code: true; fullName: true } };
+      catalogItem: { select: { id: true; issueContext: true; departmentId: true } };
+      _count: { select: { discussionComments: true } };
+    };
+  }>>>
+) {
   if (forms.length === 0) return forms.map((f) => ({ ...f, approvedGoals: [] }));
 
   const employeeIds = Array.from(new Set(forms.map((f) => f.employeeId)));
   const periodIds = Array.from(new Set(forms.map((f) => f.periodId)));
 
-  const approvedGoals = await prisma.employeeGoal.findMany({
-    where: {
-      employeeId: { in: employeeIds },
-      periodId: { in: periodIds },
-      status: 'APPROVED',
-    },
-    include: {
-      reviewedBy: {
-        select: { id: true, code: true, fullName: true },
+  const approvedGoals =
+    preloadedGoals ??
+    (await prisma.employeeGoal.findMany({
+      where: {
+        employeeId: { in: employeeIds },
+        periodId: { in: periodIds },
+        status: 'APPROVED',
       },
-    },
-    orderBy: { id: 'asc' },
-  });
+      include: {
+        reviewedBy: {
+          select: { id: true, code: true, fullName: true },
+        },
+        assignedBy: {
+          select: { id: true, code: true, fullName: true },
+        },
+        catalogItem: {
+          select: { id: true, issueContext: true, departmentId: true },
+        },
+        _count: {
+          select: { discussionComments: true },
+        },
+      },
+      orderBy: { id: 'asc' },
+    }));
 
   const bucket = new Map<string, ReturnType<typeof serializeGoal>[]>();
   for (const goal of approvedGoals) {

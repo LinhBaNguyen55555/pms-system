@@ -4,20 +4,42 @@ import { comparePassword, signToken } from '@/lib/auth';
 
 export async function POST(req: Request) {
   try {
-    const { username, password } = await req.json();
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Dữ liệu đăng nhập không hợp lệ!' }, { status: 400 });
+    }
+
+    const username = typeof body.username === 'string' ? body.username.trim() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
 
     if (!username || !password) {
       return NextResponse.json({ error: 'Vui lòng nhập tên đăng nhập và mật khẩu!' }, { status: 400 });
     }
 
     const user = await prisma.user.findUnique({
+      relationLoadStrategy: 'join',
       where: { username },
-      include: {
-        role: true,
+      select: {
+        id: true,
+        username: true,
+        password: true,
+        role: {
+          select: { name: true, description: true },
+        },
         employee: {
-          include: {
-            department: true,
-            position: true,
+          select: {
+            id: true,
+            code: true,
+            fullName: true,
+            email: true,
+            phone: true,
+            isActive: true,
+            departmentId: true,
+            department: { select: { id: true, name: true, code: true } },
+            position: { select: { id: true, name: true, code: true } },
+            manager: { select: { id: true, code: true, fullName: true, email: true } },
           },
         },
       },
@@ -34,12 +56,12 @@ export async function POST(req: Request) {
 
     if (user.employee && user.employee.isActive === false) {
       return NextResponse.json(
-        { error: 'Tài khoản nhân sự này đã ngừng hoạt động. Vui lòng liên hệ Phòng Nhân sự (HR)!' },
+        { error: 'Tài khoản nhân sự này đã ngừng hoạt động. Vui lòng liên hệ phòng nhân sự (HR)!' },
         { status: 403 }
       );
     }
 
-    const payload = {
+    const tokenPayload = {
       userId: user.id,
       username: user.username,
       role: user.role.name,
@@ -50,11 +72,22 @@ export async function POST(req: Request) {
       isActive: user.employee?.isActive ?? true,
     };
 
-    const token = await signToken(payload);
+    const fullUser = {
+      ...tokenPayload,
+      roleDescription: user.role.description,
+      code: user.employee?.code,
+      email: user.employee?.email,
+      phone: user.employee?.phone,
+      department: user.employee?.department,
+      position: user.employee?.position,
+      manager: user.employee?.manager,
+    };
+
+    const token = await signToken(tokenPayload);
 
     const response = NextResponse.json({
       message: 'Đăng nhập thành công!',
-      user: payload,
+      user: fullUser,
       token,
     });
 

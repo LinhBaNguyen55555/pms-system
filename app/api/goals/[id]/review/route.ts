@@ -16,7 +16,7 @@ export async function POST(
     }
     if (session.role !== 'MANAGER' && session.role !== 'HR') {
       return NextResponse.json(
-        { error: 'Chỉ Trưởng bộ phận mới có quyền rà soát và phê duyệt KPI!' },
+        { error: 'Chỉ trưởng bộ phận mới có quyền rà soát và phê duyệt KPI!' },
         { status: 403 }
       );
     }
@@ -27,7 +27,12 @@ export async function POST(
       return NextResponse.json({ error: 'Mã mục tiêu KPI không hợp lệ' }, { status: 400 });
     }
 
-    const body = await request.json();
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Dữ liệu gửi lên không đúng định dạng JSON' }, { status: 400 });
+    }
     const action = body?.action;
     if (action !== 'APPROVE' && action !== 'REQUEST_REVISION') {
       return NextResponse.json({ error: 'Thao tác xử lý KPI không hợp lệ' }, { status: 400 });

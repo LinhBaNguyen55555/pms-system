@@ -20,6 +20,7 @@ export interface EvidenceItem {
   fileSize?: number | null;
   description?: string | null;
   createdAt: string;
+  _count?: { discussionComments: number };
 }
 
 export interface CriterionInfo {
@@ -40,6 +41,7 @@ export interface EvaluationDetailItem {
   note?: string | null;
   criterion: CriterionInfo;
   evidences?: EvidenceItem[];
+  _count?: { discussionComments: number };
 }
 
 export interface RewardProposalItem {
@@ -51,20 +53,70 @@ export interface RewardProposalItem {
   createdAt: string;
 }
 
+export interface AuditChangeItem {
+  label: string;
+  before: string;
+  after: string;
+}
+
 export interface ApprovalLogItem {
   id: number;
-  formId: number;
+  formId?: number | null;
+  periodId?: number | null;
   action: string;
   actorId: number;
   previousState?: string | null;
   newState: string;
   comment?: string | null;
+  changes?: AuditChangeItem[] | null;
   createdAt: string;
   actor?: {
     id: number;
     username: string;
     role?: { name: string };
     employee?: { fullName: string; code: string } | null;
+  };
+}
+
+export interface EvaluationFeedbackItem {
+  id: number;
+  formId: number;
+  employeeId: number;
+  content: string;
+  status: 'PENDING' | 'RESOLVED' | 'REJECTED' | string;
+  response?: string | null;
+  respondedByName?: string | null;
+  respondedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  form?: {
+    id: number;
+    periodId: number;
+    status: string;
+    selfTotalScore: number | null;
+    managerTotalScore: number | null;
+    finalScore: number | null;
+    finalGrade: string | null;
+    managerNote?: string | null;
+    councilNote?: string | null;
+    confirmedAt?: string | null;
+    period?: {
+      id: number;
+      name: string;
+      startDate: string;
+      endDate: string;
+      status: string;
+    };
+  };
+  employee?: {
+    id: number;
+    code: string;
+    fullName: string;
+    email: string;
+    managerId?: number | null;
+    department?: { id: number; name: string; code: string } | null;
+    position?: { id: number; name: string; code: string } | null;
+    manager?: { id: number; code: string; fullName: string } | null;
   };
 }
 
@@ -80,6 +132,7 @@ export interface EvaluationFormRecord {
   status: string;
   managerNote?: string | null;
   councilNote?: string | null;
+  confirmedAt?: string | null;
   updatedAt: string;
   isSelfReviewLocked?: boolean;
   isManagerReviewLocked?: boolean;
@@ -94,6 +147,7 @@ export interface EvaluationFormRecord {
     selfReviewDeadline: string;
     managerReviewDeadline: string;
     status: string;
+    gradeAQuota?: number;
   };
   employee: {
     id: number;
@@ -106,6 +160,7 @@ export interface EvaluationFormRecord {
     department?: { id: number; name: string; code: string };
     position?: { id: number; name: string; code: string };
     manager?: { id: number; code: string; fullName: string; email?: string } | null;
+    user?: { role?: { name: string } | null } | null;
   };
   template?: {
     id: number;
@@ -114,6 +169,7 @@ export interface EvaluationFormRecord {
   };
   details: EvaluationDetailItem[];
   approvedGoals?: EmployeeGoalItem[];
+  feedbacks?: EvaluationFeedbackItem[];
   rewardProposals?: RewardProposalItem[];
   approvalLogs?: ApprovalLogItem[];
 }
@@ -157,9 +213,18 @@ export const FORM_STATUS_CONFIG: Record<
 > = {
   NOT_STARTED: { label: 'Chưa tự chấm', tagColor: 'default' },
   DRAFT: { label: 'Đang lưu nháp', tagColor: 'orange' },
-  SELF_SUBMITTED: { label: 'Đã tự chấm (Chờ QL)', tagColor: 'blue' },
-  MANAGER_REVIEWED: { label: 'QL đã chấm (Chờ HR)', tagColor: 'cyan' },
+  SELF_SUBMITTED: { label: 'Đã tự chấm (chờ QL)', tagColor: 'blue' },
+  MANAGER_REVIEWED: { label: 'QL đã chấm (chờ HR)', tagColor: 'cyan' },
   COMPLETED: { label: 'Hội đồng đã chốt', tagColor: 'green' },
+};
+
+export const FEEDBACK_STATUS_CONFIG: Record<
+  string,
+  { label: string; tagColor: string }
+> = {
+  PENDING: { label: 'Chờ phúc khảo', tagColor: 'orange' },
+  RESOLVED: { label: 'Đã giải quyết phúc khảo', tagColor: 'green' },
+  REJECTED: { label: 'Không chấp thuận khiếu nại', tagColor: 'red' },
 };
 
 export function computeWeightedScoreClient(
@@ -207,6 +272,57 @@ export function parseRubricLevels(raw?: string | null): Array<{ level: number; l
     { level: 4, label: 'Mức 4 — Tốt', desc: parsed.level4 || 'Hoàn thành vượt chỉ tiêu, chủ động tối ưu.' },
     { level: 5, label: 'Mức 5 — Xuất sắc', desc: parsed.level5 || 'Xuất sắc vượt bậc, tạo giá trị nổi bật.' },
   ];
+}
+
+export interface CouncilDepartmentAnalytics {
+  departmentId: number;
+  departmentCode: string;
+  departmentName: string;
+  totalForms: number;
+  scoredForms: number;
+  completedForms: number;
+  avgScore: number | null;
+  gradeCounts: { A: number; B: number; C: number; D: number; UNGRADED: number };
+  gradeARate: number;
+  maxAllowedA: number;
+  excessA: number;
+  isOverQuotaA: boolean;
+  rewardCounts: {
+    KHEN_THUONG: number;
+    TANG_LUONG: number;
+    DAO_TAO_LAI: number;
+    approvedCount: number;
+    pendingCount: number;
+  };
+}
+
+export interface CouncilAnalyticsData {
+  gradeAQuota: number;
+  totalForms: number;
+  scoredForms: number;
+  companyAvgScore: number | null;
+  companyGradeARate: number;
+  isCompanyOverQuotaA: boolean;
+  gradeDistribution: Array<{
+    grade: 'A' | 'B' | 'C' | 'D' | 'UNGRADED';
+    label: string;
+    count: number;
+    percentage: number;
+    scoredPercentage: number;
+  }>;
+  scoreBuckets: Array<{
+    key: string;
+    label: string;
+    count: number;
+    bellTarget: number;
+  }>;
+  departmentStats: CouncilDepartmentAnalytics[];
+  overQuotaDepartments: CouncilDepartmentAnalytics[];
+  headsSummary: {
+    totalHeads: number;
+    headsScored: number;
+    headsCompleted: number;
+  };
 }
 
 export function formatFileSize(bytes?: number | null): string {

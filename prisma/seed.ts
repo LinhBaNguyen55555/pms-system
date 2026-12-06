@@ -36,9 +36,9 @@ async function main() {
   console.log('--- Bắt đầu khởi tạo dữ liệu mô hình tổng công ty (Enterprise Corp) ---');
 
   // 1. Phân quyền hệ thống (RBAC)
-  const rHr = await prisma.role.upsert({ where: { name: 'HR' }, update: {}, create: { name: 'HR', description: 'Hội đồng Nhân sự & Đánh giá' } });
-  const rMgr = await prisma.role.upsert({ where: { name: 'MANAGER' }, update: {}, create: { name: 'MANAGER', description: 'Trưởng bộ phận' } });
-  const rEmp = await prisma.role.upsert({ where: { name: 'EMPLOYEE' }, update: {}, create: { name: 'EMPLOYEE', description: 'Nhân viên' } });
+  const rHr = await prisma.role.upsert({ where: { name: 'HR' }, update: { description: 'Hội đồng nhân sự & Đánh giá' }, create: { name: 'HR', description: 'Hội đồng nhân sự & Đánh giá' } });
+  const rMgr = await prisma.role.upsert({ where: { name: 'MANAGER' }, update: { description: 'Trưởng bộ phận' }, create: { name: 'MANAGER', description: 'Trưởng bộ phận' } });
+  const rEmp = await prisma.role.upsert({ where: { name: 'EMPLOYEE' }, update: { description: 'Nhân viên' }, create: { name: 'EMPLOYEE', description: 'Nhân viên' } });
 
   // 2. Thang xếp loại quy chuẩn (US-02.3)
   const gradingScales = [
@@ -57,20 +57,20 @@ async function main() {
 
   // 3. Cơ cấu 14 Phòng ban quy mô tổng công ty (US-01)
   const departmentsData = [
-    { name: 'Ban Giám Đốc & Quản Lý Chiến Lược', code: 'BOD' },
-    { name: 'Phòng Quản Trị & Phát Triển Nhân Lực', code: 'HR' },
-    { name: 'Phòng Tài Chính - Kế Toán', code: 'FIN' },
-    { name: 'Phòng Công Nghệ & Kỹ Thuật Phần Mềm', code: 'IT' },
-    { name: 'Phòng Nghiên Cứu & Phát Triển Sản Phẩm (R&D)', code: 'RND' },
-    { name: 'Phòng Vận Hành Hệ Thống & Bảo Mật (DevOps & Sec)', code: 'OPS' },
-    { name: 'Phòng Quản Lý Chất Lượng & Kiểm Toán Nội Bộ (QA)', code: 'QA' },
-    { name: 'Phòng Marketing & Truyền Thông Thương Hiệu', code: 'MKT' },
-    { name: 'Phòng Phát Triển Kinh Doanh Doanh Nghiệp (B2B)', code: 'SALES_B2B' },
-    { name: 'Phòng Kinh Doanh Bán Lẻ & Đối Tác (B2C)', code: 'SALES_B2C' },
-    { name: 'Phòng Chăm Sóc Khách Hàng & Trải Nghiệm (CX)', code: 'CS' },
-    { name: 'Phòng Chuỗi Cung Ứng & Mua Hàng', code: 'SCM' },
-    { name: 'Phòng Pháp Chế & Tuân Thủ Quy Chuẩn', code: 'LEGAL' },
-    { name: 'Phòng Hành Chính & Quản Trị Cơ Sở Vật Chất', code: 'ADMIN' },
+    { name: 'Ban giám đốc & Quản lý chiến lược', code: 'BOD' },
+    { name: 'Phòng quản trị & Phát triển nhân lực', code: 'HR' },
+    { name: 'Phòng tài chính - kế toán', code: 'FIN' },
+    { name: 'Phòng công nghệ & Kỹ thuật phần mềm', code: 'IT' },
+    { name: 'Phòng nghiên cứu & Phát triển sản phẩm (R&D)', code: 'RND' },
+    { name: 'Phòng vận hành hệ thống & Bảo mật (DevOps & Sec)', code: 'OPS' },
+    { name: 'Phòng quản lý chất lượng & Kiểm toán nội bộ (QA)', code: 'QA' },
+    { name: 'Phòng Marketing & Truyền thông thương hiệu', code: 'MKT' },
+    { name: 'Phòng phát triển kinh doanh doanh nghiệp (B2B)', code: 'SALES_B2B' },
+    { name: 'Phòng kinh doanh bán lẻ & Đối tác (B2C)', code: 'SALES_B2C' },
+    { name: 'Phòng chăm sóc khách hàng & Trải nghiệm (CX)', code: 'CS' },
+    { name: 'Phòng chuỗi cung ứng & Mua hàng', code: 'SCM' },
+    { name: 'Phòng pháp chế & Tuân thủ quy chuẩn', code: 'LEGAL' },
+    { name: 'Phòng hành chính & Quản trị cơ sở vật chất', code: 'ADMIN' },
   ];
 
   const depts: Record<string, { id: number; name: string; code: string }> = {};
@@ -80,11 +80,11 @@ async function main() {
 
   // 4. Danh mục Chức danh công việc chuẩn (US-01)
   const positionsData = [
-    { name: 'Giám đốc Khối / Trưởng Bộ phận', code: 'HEAD' },
-    { name: 'Phó Trưởng phòng', code: 'DEPUTY' },
-    { name: 'Chuyên viên Cao cấp (Senior)', code: 'SENIOR' },
-    { name: 'Chuyên viên Chính (Mid-level)', code: 'SPECIALIST' },
-    { name: 'Nhân viên Nghiệp vụ (Junior)', code: 'ASSOCIATE' },
+    { name: 'Giám đốc khối / Trưởng phòng', code: 'HEAD' },
+    { name: 'Phó trưởng phòng', code: 'DEPUTY' },
+    { name: 'Chuyên viên cao cấp', code: 'SENIOR' },
+    { name: 'Chuyên viên chính', code: 'SPECIALIST' },
+    { name: 'Nhân viên nghiệp vụ', code: 'ASSOCIATE' },
   ];
 
   const positions: Record<string, { id: number; name: string; code: string }> = {};
@@ -97,7 +97,7 @@ async function main() {
     {
       name: 'Tiến độ & Mức độ hoàn thành chỉ tiêu KPI cá nhân',
       category: 'KPI',
-      description: 'Đạt hoặc vượt tỷ lệ chỉ tiêu lượng hóa đầu kỳ được Trưởng bộ phận phê duyệt',
+      description: 'Đạt hoặc vượt tỷ lệ chỉ tiêu lượng hóa đầu kỳ được trưởng bộ phận phê duyệt',
       behaviorGuide: JSON.stringify({
         level1: 'Dưới 60% chỉ tiêu KPI, thường xuyên trễ hạn không lý do chính đáng',
         level2: 'Đạt 60% - 79% chỉ tiêu KPI, cần quản lý nhắc nhở và đôn đốc liên tục',
@@ -219,12 +219,12 @@ async function main() {
     }
   }
 
-  // 6. Mẫu phiếu Đánh giá chuẩn theo vị trí (US-02.2 - Tổng trọng số = 100%)
+  // 6. Mẫu phiếu đánh giá chuẩn theo vị trí (US-02.2 - Tổng trọng số = 100%)
   const templatesData = [
     {
-      name: 'Mẫu đánh giá Trưởng Bộ phận & Quản lý cấp cao',
+      name: 'Mẫu đánh giá trưởng bộ phận & Quản lý cấp cao',
       positionId: positions['HEAD'].id,
-      description: 'Áp dụng cho cấp Trưởng phòng, Giám đốc bộ phận - Chú trọng chỉ tiêu KPI và năng lực giải quyết sự cố.',
+      description: 'Áp dụng cho cấp trưởng phòng, giám đốc bộ phận - Chú trọng chỉ tiêu KPI và năng lực giải quyết sự cố.',
       items: [
         { cName: 'Tiến độ & Mức độ hoàn thành chỉ tiêu KPI cá nhân', weight: 40 },
         { cName: 'Chất lượng bàn giao & Tỷ lệ sai sót trong công việc', weight: 20 },
@@ -234,7 +234,7 @@ async function main() {
       ],
     },
     {
-      name: 'Mẫu đánh giá Chuyên viên Cao cấp (Senior)',
+      name: 'Mẫu đánh giá chuyên viên cao cấp (Senior)',
       positionId: positions['SENIOR'].id,
       description: 'Áp dụng cho Senior - Cân bằng giữa chất lượng chuyên môn sâu, KPI và tính kỷ luật.',
       items: [
@@ -246,9 +246,9 @@ async function main() {
       ],
     },
     {
-      name: 'Mẫu đánh giá Chuyên viên Nghiệp vụ (Mid-level)',
+      name: 'Mẫu đánh giá chuyên viên nghiệp vụ (Mid-level)',
       positionId: positions['SPECIALIST'].id,
-      description: 'Áp dụng cho Chuyên viên chính - Tập trung mạnh vào tiến độ và độ chuẩn xác của sản phẩm.',
+      description: 'Áp dụng cho chuyên viên chính - Tập trung mạnh vào tiến độ và độ chuẩn xác của sản phẩm.',
       items: [
         { cName: 'Tiến độ & Mức độ hoàn thành chỉ tiêu KPI cá nhân', weight: 45 },
         { cName: 'Chất lượng bàn giao & Tỷ lệ sai sót trong công việc', weight: 25 },
@@ -257,9 +257,9 @@ async function main() {
       ],
     },
     {
-      name: 'Mẫu đánh giá Nhân viên Khởi nghiệp (Junior)',
+      name: 'Mẫu đánh giá nhân viên khởi nghiệp (Junior)',
       positionId: positions['ASSOCIATE'].id,
-      description: 'Áp dụng cho Nhân viên mới - Đánh giá tinh thần học hỏi, cải tiến, ý thức kỷ luật và KPI.',
+      description: 'Áp dụng cho nhân viên mới - Đánh giá tinh thần học hỏi, cải tiến, ý thức kỷ luật và KPI.',
       items: [
         { cName: 'Tiến độ & Mức độ hoàn thành chỉ tiêu KPI cá nhân', weight: 40 },
         { cName: 'Chất lượng bàn giao & Tỷ lệ sai sót trong công việc', weight: 20 },
@@ -428,10 +428,11 @@ async function main() {
   await prisma.appraisalPeriod.upsert({
     where: { id: 1 },
     update: {
+      name: 'Đánh giá hiệu suất toàn diện doanh nghiệp - Quý 1/2026',
       status: 'CLOSED',
     },
     create: {
-      name: 'Đánh giá Hiệu suất Toàn diện Doanh nghiệp - Quý 1/2026',
+      name: 'Đánh giá hiệu suất toàn diện doanh nghiệp - Quý 1/2026',
       startDate: new Date('2026-03-01'),
       endDate: new Date('2026-03-31'),
       selfReviewDeadline: new Date('2026-03-20T23:59:59'),
@@ -444,11 +445,11 @@ async function main() {
   await prisma.appraisalPeriod.upsert({
     where: { id: 2 },
     update: {
-      name: 'Đánh giá Hiệu suất Toàn diện Doanh nghiệp - Quý 4/2026',
+      name: 'Đánh giá hiệu suất toàn diện doanh nghiệp - Quý 4/2026',
       status: 'OPEN',
     },
     create: {
-      name: 'Đánh giá Hiệu suất Toàn diện Doanh nghiệp - Quý 4/2026',
+      name: 'Đánh giá hiệu suất toàn diện doanh nghiệp - Quý 4/2026',
       startDate: new Date('2026-10-01'),
       endDate: new Date('2026-12-31'),
       selfReviewDeadline: new Date('2026-12-20T23:59:59'),

@@ -32,14 +32,14 @@ async function loadEditableGoal(goalId: number, employeeId: number) {
   }
   if (goal.status === 'APPROVED') {
     return {
-      error: 'Mục tiêu KPI đã được Trưởng bộ phận phê duyệt và khóa làm căn cứ cuối kỳ!',
+      error: 'Mục tiêu KPI đã được trưởng bộ phận phê duyệt và khóa làm căn cứ cuối kỳ!',
       status: 403 as const,
       goal: null,
     };
   }
   if (goal.status === 'SUBMITTED') {
     return {
-      error: 'Mục tiêu KPI đang chờ Trưởng bộ phận rà soát, không thể tự chỉnh sửa lúc này!',
+      error: 'Mục tiêu KPI đang chờ trưởng bộ phận rà soát, không thể tự chỉnh sửa lúc này!',
       status: 403 as const,
       goal: null,
     };
@@ -70,7 +70,12 @@ export async function PUT(
       return NextResponse.json({ error: check.error }, { status: check.status });
     }
 
-    const body = await request.json();
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Dữ liệu gửi lên không đúng định dạng JSON' }, { status: 400 });
+    }
     const validated = validateGoalPayload(body);
     if (!validated.ok) {
       return NextResponse.json({ error: validated.error }, { status: 400 });
@@ -116,8 +121,17 @@ export async function DELETE(
     }
 
     const check = await loadEditableGoal(goalId, session.employeeId);
-    if (check.error) {
-      return NextResponse.json({ error: check.error }, { status: check.status });
+    if (check.error || !check.goal) {
+      return NextResponse.json({ error: check.error || 'Không tìm thấy mục tiêu KPI' }, { status: check.status });
+    }
+    if (check.goal.source === 'MANAGER_ASSIGNED') {
+      return NextResponse.json(
+        {
+          error:
+            'Mục tiêu này do quản lý giao trực tiếp, bạn không thể tự xóa. Hãy điều chỉnh tỷ trọng phù hợp hoặc liên hệ quản lý!',
+        },
+        { status: 403 }
+      );
     }
 
     await prisma.employeeGoal.delete({ where: { id: goalId } });

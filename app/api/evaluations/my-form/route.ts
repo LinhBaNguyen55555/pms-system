@@ -19,21 +19,25 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const periodIdParam = searchParams.get('periodId');
 
-    const gradingScales = await prisma.gradingScale.findMany({
-      orderBy: { minScore: 'desc' },
-    });
-
     let periodId: number | null = null;
+    let preloadedScales: Awaited<ReturnType<typeof prisma.gradingScale.findMany>> | null = null;
+
     if (periodIdParam) {
       periodId = parsePositiveInt(periodIdParam);
       if (!periodId) {
         return NextResponse.json({ error: 'Mã kỳ đánh giá không hợp lệ' }, { status: 400 });
       }
     } else {
-      const openPeriod = await prisma.appraisalPeriod.findFirst({
-        where: { status: 'OPEN' },
-        orderBy: { startDate: 'desc' },
-      });
+      const [scales, openPeriod] = await Promise.all([
+        prisma.gradingScale.findMany({ orderBy: { minScore: 'desc' } }),
+        prisma.appraisalPeriod.findFirst({
+          where: { status: 'OPEN' },
+          orderBy: { startDate: 'desc' },
+          select: { id: true },
+        }),
+      ]);
+      preloadedScales = scales;
+
       if (openPeriod) {
         periodId = openPeriod.id;
       } else {
@@ -50,11 +54,12 @@ export async function GET(request: NextRequest) {
             ],
           },
           orderBy: { startDate: 'desc' },
+          select: { id: true },
         });
         if (!reviewingOrLatestWithForm) {
           return NextResponse.json({
             form: null,
-            gradingScales,
+            gradingScales: scales,
             message: 'Hiện không có kỳ đánh giá nào đang mở',
           });
         }
@@ -62,15 +67,22 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const form = await prisma.evaluationForm.findUnique({
-      where: {
-        employeeId_periodId: {
-          employeeId: session.employeeId,
-          periodId,
+    const [gradingScales, form, enrichedStubs] = await Promise.all([
+      preloadedScales
+        ? Promise.resolve(preloadedScales)
+        : prisma.gradingScale.findMany({ orderBy: { minScore: 'desc' } }),
+      prisma.evaluationForm.findUnique({
+        relationLoadStrategy: 'join',
+        where: {
+          employeeId_periodId: {
+            employeeId: session.employeeId,
+            periodId,
+          },
         },
-      },
-      include: EVALUATION_FORM_INCLUDE,
-    });
+        include: EVALUATION_FORM_INCLUDE,
+      }),
+      attachApprovedGoalsToForms([{ employeeId: session.employeeId, periodId }]),
+    ]);
 
     if (!form) {
       return NextResponse.json({
@@ -81,7 +93,10 @@ export async function GET(request: NextRequest) {
     }
 
     const locks = getPeriodLocks(form.period, form.status);
-    const [enrichedForm] = await attachApprovedGoalsToForms([form]);
+    const enrichedForm = {
+      ...form,
+      approvedGoals: enrichedStubs[0]?.approvedGoals || [],
+    };
 
     return NextResponse.json({
       form: enrichedForm,

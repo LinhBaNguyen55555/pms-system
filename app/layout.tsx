@@ -13,7 +13,7 @@ const beVietnamPro = Be_Vietnam_Pro({
 });
 
 export const metadata: Metadata = {
-  title: 'Hệ thống Quản lý Đánh giá Xếp loại Nhân viên (PMS)',
+  title: 'Hệ thống quản lý đánh giá xếp loại nhân viên (PMS)',
   description: 'Performance Management System - Enterprise HR & Appraisal Council',
 };
 

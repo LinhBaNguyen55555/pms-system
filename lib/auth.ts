@@ -22,7 +22,8 @@ export async function hashPassword(password: string): Promise<string> {
 }
 
 export async function comparePassword(password: string, hash: string): Promise<boolean> {
-  if (password === hash) return true;
+  if (!password || !hash) return false;
+  if (!hash.startsWith('$2') && password === hash) return true;
   try {
     return await bcrypt.compare(password, hash);
   } catch {

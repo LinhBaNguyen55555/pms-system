@@ -50,18 +50,26 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'HR') {
-      return NextResponse.json({ error: 'Chỉ phòng Nhân sự (HR) mới có quyền tạo phòng ban' }, { status: 403 });
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+    if (session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ phòng nhân sự (HR) mới có quyền tạo phòng ban' }, { status: 403 });
     }
 
-    const { name, code } = await req.json();
-
-    if (!name || !code) {
-      return NextResponse.json({ error: 'Vui lòng cung cấp đầy đủ Tên và Mã phòng ban!' }, { status: 400 });
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Dữ liệu gửi lên không đúng định dạng JSON!' }, { status: 400 });
     }
 
-    const cleanCode = code.trim().toUpperCase();
-    const cleanName = name.trim();
+    const cleanName = typeof body.name === 'string' ? body.name.trim() : '';
+    const cleanCode = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
+
+    if (!cleanName || !cleanCode) {
+      return NextResponse.json({ error: 'Vui lòng cung cấp đầy đủ tên và mã phòng ban!' }, { status: 400 });
+    }
 
     const existing = await prisma.department.findUnique({
       where: { code: cleanCode },

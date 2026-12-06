@@ -10,14 +10,23 @@ export async function GET() {
     }
 
     const user = await prisma.user.findUnique({
+      relationLoadStrategy: 'join',
       where: { id: session.userId },
-      include: {
-        role: true,
+      select: {
+        id: true,
+        username: true,
+        role: { select: { name: true, description: true } },
         employee: {
-          include: {
-            department: true,
-            position: true,
-            manager: true,
+          select: {
+            id: true,
+            code: true,
+            fullName: true,
+            email: true,
+            phone: true,
+            isActive: true,
+            department: { select: { id: true, name: true, code: true } },
+            position: { select: { id: true, name: true, code: true } },
+            manager: { select: { id: true, code: true, fullName: true, email: true } },
           },
         },
       },

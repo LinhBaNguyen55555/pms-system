@@ -8,6 +8,8 @@ interface ExcelEmployeeRow {
   'Mã NV'?: string | number;
   code?: string | number;
 
+  'Họ và tên (*)'?: string;
+  'Họ và tên'?: string;
   'Họ và Tên (*)'?: string;
   'Họ và Tên'?: string;
   fullName?: string;
@@ -35,24 +37,43 @@ interface ExcelEmployeeRow {
 export async function POST(req: Request) {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'HR') {
-      return NextResponse.json({ error: 'Chỉ phòng Nhân sự (HR) mới có quyền import nhân sự' }, { status: 403 });
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+    if (session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ phòng nhân sự (HR) mới có quyền import nhân sự' }, { status: 403 });
     }
 
     const formData = await req.formData();
-    const file = formData.get('file') as File;
+    const file = formData.get('file') as File | null;
 
-    if (!file) {
+    if (!file || typeof file === 'string') {
       return NextResponse.json({ error: 'Vui lòng chọn file Excel để tải lên!' }, { status: 400 });
     }
 
+    const lowerName = (file.name || '').toLowerCase();
+    if (!lowerName.endsWith('.xlsx') && !lowerName.endsWith('.xls') && !lowerName.endsWith('.csv')) {
+      return NextResponse.json(
+        { error: 'Định dạng tệp không hợp lệ! Vui lòng chọn file .xlsx, .xls hoặc .csv.' },
+        { status: 400 }
+      );
+    }
+
     // 1. Đọc nội dung file Excel từ Buffer
-    const bytes = await file.arrayBuffer();
-    const buffer = Buffer.from(bytes);
-    const workbook = XLSX.read(buffer, { type: 'buffer' });
-    const firstSheetName = workbook.SheetNames[0];
-    const worksheet = workbook.Sheets[firstSheetName];
-    const rawRows = XLSX.utils.sheet_to_json<ExcelEmployeeRow>(worksheet);
+    let rawRows: ExcelEmployeeRow[] = [];
+    try {
+      const bytes = await file.arrayBuffer();
+      const buffer = Buffer.from(bytes);
+      const workbook = XLSX.read(buffer, { type: 'buffer' });
+      const firstSheetName = workbook.SheetNames[0];
+      if (!firstSheetName) {
+        return NextResponse.json({ error: 'File Excel không có trang tính hợp lệ!' }, { status: 400 });
+      }
+      const worksheet = workbook.Sheets[firstSheetName];
+      rawRows = XLSX.utils.sheet_to_json<ExcelEmployeeRow>(worksheet);
+    } catch {
+      return NextResponse.json({ error: 'Không thể đọc tệp Excel. Vui lòng kiểm tra file đầu vào!' }, { status: 400 });
+    }
 
     if (!rawRows || rawRows.length === 0) {
       return NextResponse.json({ error: 'File Excel không có dữ liệu để xử lý!' }, { status: 400 });
@@ -78,7 +99,9 @@ export async function POST(req: Request) {
       const rowNum = index + 2; // Dòng 1 là header trong Excel
 
       const code = String(row['Mã NV (*)'] || row['Mã NV'] || row.code || '').trim().toUpperCase();
-      const fullName = String(row['Họ và Tên (*)'] || row['Họ và Tên'] || row.fullName || '').trim();
+      const fullName = String(
+        row['Họ và tên (*)'] || row['Họ và tên'] || row['Họ và Tên (*)'] || row['Họ và Tên'] || row.fullName || ''
+      ).trim();
       const email = String(row['Email (*)'] || row['Email'] || row.email || '').trim().toLowerCase();
       const phone = String(row['Số điện thoại'] || row.phone || '').trim();
       const deptCode = String(row['Mã phòng ban (*)'] || row['Mã phòng ban'] || row.deptCode || '').trim().toUpperCase();
@@ -86,7 +109,12 @@ export async function POST(req: Request) {
       const managerCode = String(row['Mã quản lý trực tiếp'] || row['Mã quản lý'] || row.managerCode || '').trim().toUpperCase();
 
       if (!code || !fullName || !email || !deptCode || !posCode) {
-        errors.push(`Dòng ${rowNum}: Thiếu thông tin bắt buộc (Mã NV, Họ tên, Email, Mã PB, Mã CV).`);
+        errors.push(`Dòng ${rowNum}: Thiếu thông tin bắt buộc (Mã NV, họ tên, email, mã PB, mã CV).`);
+        continue;
+      }
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        errors.push(`Dòng ${rowNum}: Email "${email}" không đúng định dạng.`);
         continue;
       }
 
@@ -112,56 +140,71 @@ export async function POST(req: Request) {
       }
 
       // Tìm Quản lý trực tiếp nếu có khai báo mã
-      let managerId: number | undefined = undefined;
-      if (managerCode && managerCode !== code) {
-        const mgr = await prisma.employee.findUnique({ where: { code: managerCode } });
-        if (mgr) {
-          managerId = mgr.id;
+      let resolvedManagerId: number | null | undefined = undefined;
+      if (managerCode) {
+        if (managerCode === code) {
+          errors.push(`Dòng ${rowNum}: Nhân sự "${code}" không thể tự làm quản lý trực tiếp của chính mình.`);
         } else {
-          // Bỏ qua hoặc log cảnh báo
-          errors.push(`Dòng ${rowNum}: Quản lý "${managerCode}" chưa có trong hệ thống, hệ thống sẽ bỏ qua trường này.`);
+          const mgr = await prisma.employee.findUnique({ where: { code: managerCode }, select: { id: true } });
+          if (mgr) {
+            resolvedManagerId = mgr.id;
+          } else {
+            errors.push(`Dòng ${rowNum}: Quản lý "${managerCode}" chưa có trong hệ thống, trường quản lý giữ nguyên.`);
+          }
         }
       }
 
-      // Tạo hoặc lấy tài khoản User mặc định
-      const username = `emp_${code.toLowerCase()}`;
-      let userId: number | undefined = undefined;
+      const existingEmployee = await prisma.employee.findUnique({
+        where: { code },
+        select: { id: true, userId: true, managerId: true },
+      });
 
-      if (employeeRole) {
-        const user = await prisma.user.upsert({
-          where: { username },
-          update: {},
-          create: {
-            username,
-            password: defaultHashedPassword,
-            roleId: employeeRole.id,
+      if (existingEmployee) {
+        await prisma.employee.update({
+          where: { id: existingEmployee.id },
+          data: {
+            fullName,
+            email,
+            phone: phone || null,
+            departmentId,
+            positionId,
+            ...(resolvedManagerId !== undefined ? { managerId: resolvedManagerId } : {}),
           },
         });
-        userId = user.id;
-      }
+      } else {
+        const username = `emp_${code.toLowerCase()}`;
+        await prisma.$transaction(async (tx) => {
+          let userId: number | undefined;
+          if (employeeRole) {
+            const existingUser = await tx.user.findUnique({ where: { username }, select: { id: true } });
+            if (existingUser) {
+              userId = existingUser.id;
+            } else {
+              const user = await tx.user.create({
+                data: {
+                  username,
+                  password: defaultHashedPassword,
+                  roleId: employeeRole.id,
+                },
+              });
+              userId = user.id;
+            }
+          }
 
-      // Cập nhật hoặc thêm mới nhân sự (Upsert)
-      await prisma.employee.upsert({
-        where: { code },
-        update: {
-          fullName,
-          email,
-          phone: phone || null,
-          departmentId,
-          positionId,
-          managerId: managerId || null,
-        },
-        create: {
-          code,
-          fullName,
-          email,
-          phone: phone || null,
-          departmentId,
-          positionId,
-          managerId: managerId || null,
-          userId,
-        },
-      });
+          await tx.employee.create({
+            data: {
+              code,
+              fullName,
+              email,
+              phone: phone || null,
+              departmentId,
+              positionId,
+              managerId: resolvedManagerId ?? null,
+              userId,
+            },
+          });
+        });
+      }
 
       successCount++;
     }

@@ -4,7 +4,7 @@ import React from 'react';
 import { Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { Lock, Target } from 'lucide-react';
-import type { EmployeeGoalItem } from './types';
+import { GOAL_SOURCE_CONFIG, type EmployeeGoalItem } from './types';
 
 interface ApprovedGoalsReferenceProps {
   goals?: EmployeeGoalItem[];
@@ -13,7 +13,7 @@ interface ApprovedGoalsReferenceProps {
 
 export default function ApprovedGoalsReference({
   goals = [],
-  compactTitle = 'Mục tiêu KPI đầu kỳ đã được phê duyệt & khóa (Căn cứ đánh giá)',
+  compactTitle = 'Mục tiêu KPI đầu kỳ đã được phê duyệt & Khóa (căn cứ đánh giá)',
 }: ApprovedGoalsReferenceProps) {
   const columns: ColumnsType<EmployeeGoalItem> = [
     {
@@ -28,19 +28,36 @@ export default function ApprovedGoalsReference({
     {
       title: 'Mục tiêu KPI & Kết quả đầu ra dự kiến',
       key: 'title',
-      render: (_: unknown, record: EmployeeGoalItem) => (
-        <div className="space-y-1 text-left">
-          <div className="font-bold text-slate-900 text-xs">{record.title}</div>
-          <div className="text-xs text-slate-600 text-justify [text-align-last:left]">
-            <strong>Đầu ra:</strong> {record.expectedOutput}
-          </div>
-          {record.description && (
-            <div className="text-xs text-slate-500 text-justify [text-align-last:left]">
-              {record.description}
+      render: (_: unknown, record: EmployeeGoalItem) => {
+        const sourceCfg =
+          record.source && record.source !== 'SELF' ? GOAL_SOURCE_CONFIG[record.source] : null;
+        const issueText = record.issueContext || record.catalogItem?.issueContext;
+        return (
+          <div className="space-y-1 text-left">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-bold text-slate-900 text-xs">{record.title}</span>
+              {sourceCfg && (
+                <Tag color={sourceCfg.color} className="m-0 text-[10px] font-semibold">
+                  {sourceCfg.label}
+                </Tag>
+              )}
             </div>
-          )}
-        </div>
-      ),
+            {issueText && (
+              <div className="text-[11px] font-medium text-rose-700 bg-rose-50/70 border border-rose-200/70 rounded px-1.5 py-0.5 inline-block">
+                Vấn đề gốc: {issueText}
+              </div>
+            )}
+            <div className="text-xs text-slate-600 text-justify [text-align-last:left]">
+              <strong>Đầu ra:</strong> {record.expectedOutput}
+            </div>
+            {record.description && (
+              <div className="text-xs text-slate-500 text-justify [text-align-last:left]">
+                {record.description}
+              </div>
+            )}
+          </div>
+        );
+      },
     },
     {
       title: 'Tỷ trọng',
@@ -83,7 +100,7 @@ export default function ApprovedGoalsReference({
       <div className="p-3.5 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-xs text-slate-600 flex items-center gap-2">
         <Target className="w-4 h-4 text-slate-500 shrink-0" />
         <span>
-          Nhân sự chưa có mục tiêu KPI đầu kỳ nào được Trưởng bộ phận phê duyệt & khóa trong kỳ này.
+          Nhân sự chưa có mục tiêu KPI đầu kỳ nào được trưởng bộ phận phê duyệt & Khóa trong kỳ này.
         </span>
       </div>
     );

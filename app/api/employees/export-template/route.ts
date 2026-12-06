@@ -19,7 +19,7 @@ export async function GET() {
     const sampleData = [
       {
         'Mã NV (*)': 'NV9001',
-        'Họ và Tên (*)': 'Trần Văn A',
+        'Họ và tên (*)': 'Trần Văn A',
         'Email (*)': 'vana.tran@pms.corp',
         'Số điện thoại': '0912345678',
         'Mã phòng ban (*)': departments[0]?.code || 'IT',
@@ -28,7 +28,7 @@ export async function GET() {
       },
       {
         'Mã NV (*)': 'NV9002',
-        'Họ và Tên (*)': 'Lê Thị B',
+        'Họ và tên (*)': 'Lê Thị B',
         'Email (*)': 'thib.le@pms.corp',
         'Số điện thoại': '0987654321',
         'Mã phòng ban (*)': departments[1]?.code || 'HR',
@@ -41,13 +41,13 @@ export async function GET() {
 
     // Sheet 2: Danh mục mã hợp lệ
     const refDepartments = departments.map((d) => ({
-      'Mã Phòng Ban': d.code,
-      'Tên Phòng Ban': d.name,
+      'Mã phòng ban': d.code,
+      'Tên phòng ban': d.name,
     }));
 
     const refPositions = positions.map((p) => ({
-      'Mã Chức Vụ': p.code,
-      'Tên Chức Danh': p.name,
+      'Mã chức vụ': p.code,
+      'Tên chức danh': p.name,
     }));
 
     const wsRefDept = XLSX.utils.json_to_sheet(refDepartments);

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { parsePositiveInt } from '@/lib/evaluation-utils';
 
 // GET: Chi tiết mẫu phiếu đánh giá
 export async function GET(
@@ -14,8 +15,8 @@ export async function GET(
     }
 
     const { id } = await params;
-    const templateId = parseInt(id, 10);
-    if (isNaN(templateId)) {
+    const templateId = parsePositiveInt(id);
+    if (!templateId) {
       return NextResponse.json({ error: 'ID không hợp lệ' }, { status: 400 });
     }
 
@@ -51,47 +52,75 @@ export async function PUT(
 ) {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'HR') {
-      return NextResponse.json({ error: 'Chỉ Hội đồng Nhân sự (HR) mới có quyền sửa mẫu phiếu' }, { status: 403 });
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+    if (session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ hội đồng nhân sự (HR) mới có quyền sửa mẫu phiếu' }, { status: 403 });
     }
 
     const { id } = await params;
-    const templateId = parseInt(id, 10);
-    if (isNaN(templateId)) {
+    const templateId = parsePositiveInt(id);
+    if (!templateId) {
       return NextResponse.json({ error: 'ID không hợp lệ' }, { status: 400 });
     }
 
-    const body = await request.json();
-    const { name, positionId, description, items } = body;
+    const existingTemplate = await prisma.appraisalTemplate.findUnique({
+      where: { id: templateId },
+      include: {
+        items: true,
+        _count: { select: { evaluationForms: true } },
+      },
+    });
+    if (!existingTemplate) {
+      return NextResponse.json({ error: 'Mẫu phiếu không tồn tại' }, { status: 404 });
+    }
 
-    if (!name || !name.trim()) {
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Dữ liệu gửi lên không đúng định dạng JSON' }, { status: 400 });
+    }
+
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const posId = parsePositiveInt(body.positionId as string | number | null | undefined);
+    const description = typeof body.description === 'string' ? body.description.trim() || null : null;
+    const items = Array.isArray(body.items) ? body.items : null;
+
+    if (!name) {
       return NextResponse.json({ error: 'Tên mẫu phiếu không được để trống' }, { status: 400 });
     }
 
-    const posId = parseInt(positionId, 10);
-    if (!posId || isNaN(posId)) {
-      return NextResponse.json({ error: 'Vui lòng chọn chức vụ áp dụng' }, { status: 400 });
+    if (!posId) {
+      return NextResponse.json({ error: 'Vui lòng chọn chức vụ áp dụng hợp lệ' }, { status: 400 });
     }
 
-    if (!Array.isArray(items) || items.length === 0) {
+    if (!items || items.length === 0) {
       return NextResponse.json({ error: 'Mẫu phiếu phải có ít nhất một tiêu chí đánh giá' }, { status: 400 });
     }
 
-    // Kiểm tra trùng lặp
-    const criterionIds = items.map((it: { criterionId: number }) => Number(it.criterionId));
-    const uniqueIds = new Set(criterionIds);
-    if (uniqueIds.size !== criterionIds.length) {
-      return NextResponse.json({ error: 'Không được chọn trùng lặp tiêu chí trong cùng một mẫu phiếu' }, { status: 400 });
-    }
-
-    // RÀNG BUỘC NGHIỆP VỤ BẮT BUỘC: Tổng tỷ lệ trọng số = 100%
+    const parsedItems: Array<{ criterionId: number; weight: number }> = [];
+    const seenCriteria = new Set<number>();
     let totalWeight = 0;
-    for (const item of items) {
-      const w = parseFloat(item.weight);
-      if (isNaN(w) || w <= 0) {
-        return NextResponse.json({ error: 'Trọng số của mỗi tiêu chí phải lớn hơn 0%' }, { status: 400 });
+
+    for (const rawItem of items) {
+      const item = (rawItem || {}) as Record<string, unknown>;
+      const critId = parsePositiveInt(item.criterionId as string | number | null | undefined);
+      if (!critId) {
+        return NextResponse.json({ error: 'Tồn tại mã tiêu chí không hợp lệ trong mẫu phiếu' }, { status: 400 });
+      }
+      if (seenCriteria.has(critId)) {
+        return NextResponse.json({ error: 'Không được chọn trùng lặp tiêu chí trong cùng một mẫu phiếu' }, { status: 400 });
+      }
+      seenCriteria.add(critId);
+
+      const w = Number(item.weight);
+      if (!Number.isFinite(w) || w <= 0 || w > 100) {
+        return NextResponse.json({ error: 'Trọng số của mỗi tiêu chí phải lớn hơn 0% và không vượt quá 100%' }, { status: 400 });
       }
       totalWeight += w;
+      parsedItems.push({ criterionId: critId, weight: Math.round(w * 100) / 100 });
     }
 
     if (Math.abs(totalWeight - 100) > 0.01) {
@@ -103,26 +132,74 @@ export async function PUT(
       );
     }
 
-    // Thực hiện cập nhật trong Transaction (xóa items cũ và thêm items mới)
+    if (existingTemplate._count.evaluationForms > 0) {
+      const samePosition = existingTemplate.positionId === posId;
+      const oldMap = new Map(existingTemplate.items.map((it) => [it.criterionId, it.weight]));
+      const sameStructure =
+        samePosition &&
+        parsedItems.length === existingTemplate.items.length &&
+        parsedItems.every((it) => {
+          const prevW = oldMap.get(it.criterionId);
+          return prevW !== undefined && Math.abs(prevW - it.weight) <= 0.01;
+        });
+
+      if (!sameStructure) {
+        return NextResponse.json(
+          {
+            error: `Mẫu phiếu đã được phát hành cho ${existingTemplate._count.evaluationForms} phiếu đánh giá thực tế! Vui lòng dùng tính năng nhân bản để tạo mẫu mới thay vì sửa cấu trúc tiêu chí hoặc chức danh.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    const [posExists, dbCriteria] = await Promise.all([
+      prisma.position.findUnique({ where: { id: posId }, select: { id: true } }),
+      prisma.criterion.findMany({
+        where: { id: { in: Array.from(seenCriteria) } },
+        select: { id: true },
+      }),
+    ]);
+
+    if (!posExists) {
+      return NextResponse.json({ error: 'Vị trí chức danh đã chọn không tồn tại!' }, { status: 404 });
+    }
+    if (dbCriteria.length !== seenCriteria.size) {
+      return NextResponse.json({ error: 'Có tiêu chí đánh giá không tồn tại trong kho!' }, { status: 404 });
+    }
+
+    // Thực hiện cập nhật trong Transaction
     const updated = await prisma.$transaction(async (tx) => {
-      // Xóa items cũ
+      if (existingTemplate._count.evaluationForms > 0) {
+        return tx.appraisalTemplate.update({
+          where: { id: templateId },
+          data: {
+            name,
+            description,
+          },
+          include: {
+            position: true,
+            items: {
+              include: { criterion: true },
+            },
+            _count: { select: { evaluationForms: true } },
+          },
+        });
+      }
+
       await tx.templateItem.deleteMany({
         where: { templateId },
       });
 
-      // Cập nhật thông tin và tạo items mới
       const res = await tx.appraisalTemplate.update({
         where: { id: templateId },
         data: {
-          name: name.trim(),
+          name,
           positionId: posId,
-          description: description?.trim() || null,
+          description,
           totalWeight: 100.0,
           items: {
-            create: items.map((it: { criterionId: number; weight: number }) => ({
-              criterionId: Number(it.criterionId),
-              weight: parseFloat(String(it.weight)),
-            })),
+            create: parsedItems,
           },
         },
         include: {
@@ -130,6 +207,7 @@ export async function PUT(
           items: {
             include: { criterion: true },
           },
+          _count: { select: { evaluationForms: true } },
         },
       });
 
@@ -153,13 +231,16 @@ export async function DELETE(
 ) {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'HR') {
-      return NextResponse.json({ error: 'Chỉ Hội đồng Nhân sự (HR) mới có quyền xóa mẫu phiếu' }, { status: 403 });
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+    if (session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ hội đồng nhân sự (HR) mới có quyền xóa mẫu phiếu' }, { status: 403 });
     }
 
     const { id } = await params;
-    const templateId = parseInt(id, 10);
-    if (isNaN(templateId)) {
+    const templateId = parsePositiveInt(id);
+    if (!templateId) {
       return NextResponse.json({ error: 'ID không hợp lệ' }, { status: 400 });
     }
 

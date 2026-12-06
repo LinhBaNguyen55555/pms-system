@@ -12,8 +12,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Chưa đăng nhập hoặc thiếu hồ sơ nhân sự' }, { status: 401 });
     }
 
-    const body = await request.json();
-    const periodId = parsePositiveInt(body?.periodId);
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Dữ liệu gửi lên không đúng định dạng JSON' }, { status: 400 });
+    }
+    const periodId = parsePositiveInt(body?.periodId as string | number | null | undefined);
     if (!periodId) {
       return NextResponse.json({ error: 'Mã kỳ đánh giá không hợp lệ' }, { status: 400 });
     }
@@ -112,7 +117,7 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json({
-      message: `Đã gửi ${pendingIds.length} mục tiêu KPI lên Trưởng bộ phận phê duyệt!`,
+      message: `Đã gửi ${pendingIds.length} mục tiêu KPI lên trưởng bộ phận phê duyệt!`,
       goals: updated.map(serializeGoal),
     });
   } catch (error) {

@@ -16,6 +16,13 @@ const NOTIF_TYPE_META: Record<string, { label: string; color: string }> = {
   SELF_SUBMITTED: { label: 'NV đã tự chấm', color: 'blue' },
   MANAGER_REVIEWED: { label: 'QL đã chấm đối chiếu', color: 'cyan' },
   COMPLETED: { label: 'Hội đồng đã chốt', color: 'green' },
+  GOAL_SUBMITTED: { label: 'NV gửi KPI đầu kỳ', color: 'geekblue' },
+  GOAL_APPROVED: { label: 'Đã duyệt KPI', color: 'green' },
+  GOAL_REVISION_REQUESTED: { label: 'Cần sửa KPI', color: 'orange' },
+  GOAL_ASSIGNED: { label: 'QL giao KPI mới', color: 'purple' },
+  APPEAL: { label: 'Khiếu nại & Phúc khảo', color: 'volcano' },
+  APPEAL_RESOLVED: { label: 'Kết quả phúc khảo', color: 'purple' },
+  COMMENT: { label: 'Trao đổi & Giải trình', color: 'geekblue' },
 };
 
 export default function NotificationPanel({

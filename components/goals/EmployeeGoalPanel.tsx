@@ -17,6 +17,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import {
   AlertTriangle,
+  BookOpenCheck,
   CalendarClock,
   CheckCircle2,
   Edit3,
@@ -24,17 +25,21 @@ import {
   Plus,
   RefreshCw,
   Scale,
+  Search,
   Send,
   Target,
   Trash2,
 } from 'lucide-react';
 import {
+  GOAL_SOURCE_CONFIG,
   GOAL_STATUS_CONFIG,
   type EmployeeGoalItem,
+  type GoalCatalogItem,
   type GoalLockState,
   type GoalPeriodOption,
   type GoalSummary,
 } from './types';
+import DirectCommentButton from '@/components/comments/DirectCommentButton';
 
 interface EmployeeGoalPanelProps {
   hasManager: boolean;
@@ -49,6 +54,7 @@ export default function EmployeeGoalPanel({
 
   const [loading, setLoading] = useState(false);
   const [periods, setPeriods] = useState<GoalPeriodOption[]>([]);
+  const [requestedPeriodId, setRequestedPeriodId] = useState<number | null>(null);
   const [selectedPeriodId, setSelectedPeriodId] = useState<number | null>(null);
   const [activePeriod, setActivePeriod] = useState<GoalPeriodOption | null>(null);
   const [goals, setGoals] = useState<EmployeeGoalItem[]>([]);
@@ -82,14 +88,25 @@ export default function EmployeeGoalPanel({
   const [rebalancing, setRebalancing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  // Pick from Prepared KPI Catalog Modal (from post-meeting issues)
+  const [catalogItems, setCatalogItems] = useState<GoalCatalogItem[]>([]);
+  const [catalogModalOpen, setCatalogModalOpen] = useState(false);
+  const [catalogSearchText, setCatalogSearchText] = useState('');
+  const [selectedCatalogIds, setSelectedCatalogIds] = useState<React.Key[]>([]);
+  const [pickingCatalog, setPickingCatalog] = useState(false);
+
   const loadGoals = useCallback(
     async (periodIdOverride?: number | null) => {
       setLoading(true);
       try {
         const pid = periodIdOverride ?? selectedPeriodId;
         const qs = pid ? `?periodId=${pid}` : '';
-        const res = await fetch(`/api/goals${qs}`);
-        const data = await res.json();
+        const catQs = pid ? `?mode=pick&periodId=${pid}` : '?mode=pick';
+        const [res, catRes] = await Promise.all([
+          fetch(`/api/goals${qs}`),
+          fetch(`/api/goals/catalog${catQs}`),
+        ]);
+        const [data, catData] = await Promise.all([res.json(), catRes.json()]);
         if (res.ok) {
           setPeriods(data.periods || []);
           setActivePeriod(data.period || null);
@@ -102,6 +119,9 @@ export default function EmployeeGoalPanel({
         } else {
           message.error(data.error || 'Lỗi tải danh sách mục tiêu KPI');
         }
+        if (catRes.ok) {
+          setCatalogItems(catData.items || []);
+        }
       } catch {
         message.error('Lỗi kết nối khi tải danh sách mục tiêu KPI');
       } finally {
@@ -113,15 +133,21 @@ export default function EmployeeGoalPanel({
 
   useEffect(() => {
     let ignore = false;
-    const qs = selectedPeriodId ? `?periodId=${selectedPeriodId}` : '';
-    fetch(`/api/goals${qs}`)
-      .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
-      .then(({ ok, data }) => {
+    const qs = requestedPeriodId ? `?periodId=${requestedPeriodId}` : '';
+    const catQs = requestedPeriodId ? `?mode=pick&periodId=${requestedPeriodId}` : '?mode=pick';
+    Promise.all([
+      fetch(`/api/goals${qs}`).then((res) => res.json().then((data) => ({ ok: res.ok, data }))),
+      fetch(`/api/goals/catalog${catQs}`)
+        .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
+        .catch(() => ({ ok: false, data: { items: [] } })),
+    ])
+      .then(([goalsRes, catRes]) => {
         if (ignore) return;
+        const { ok, data } = goalsRes;
         if (ok) {
           setPeriods(data.periods || []);
           setActivePeriod(data.period || null);
-          if (!selectedPeriodId && data.period?.id) {
+          if (requestedPeriodId === null && data.period?.id) {
             setSelectedPeriodId(data.period.id);
           }
           setGoals(data.goals || []);
@@ -129,6 +155,9 @@ export default function EmployeeGoalPanel({
           if (data.lockState) setLockState(data.lockState);
         } else {
           message.error(data.error || 'Lỗi tải danh sách mục tiêu KPI');
+        }
+        if (catRes.ok) {
+          setCatalogItems(catRes.data.items || []);
         }
       })
       .catch(() => {
@@ -140,7 +169,7 @@ export default function EmployeeGoalPanel({
     return () => {
       ignore = true;
     };
-  }, [selectedPeriodId, message]);
+  }, [requestedPeriodId, message]);
 
   const openCreateModal = () => {
     setEditingGoal(null);
@@ -214,7 +243,6 @@ export default function EmployeeGoalPanel({
         message.success(data.message);
         setGoalModalOpen(false);
         await loadGoals(activePeriod.id);
-        await onGoalsChanged?.();
       } else {
         message.error(data.error || 'Không thể lưu mục tiêu KPI');
       }
@@ -232,7 +260,6 @@ export default function EmployeeGoalPanel({
       if (res.ok) {
         message.success(data.message);
         await loadGoals(activePeriod?.id);
-        await onGoalsChanged?.();
       } else {
         message.error(data.error || 'Không thể xóa mục tiêu KPI');
       }
@@ -287,7 +314,7 @@ export default function EmployeeGoalPanel({
       if (res.ok) {
         message.success(data.message);
         await loadGoals(activePeriod.id);
-        await onGoalsChanged?.();
+        void onGoalsChanged?.();
       } else {
         message.error(data.error || 'Không thể gửi danh sách mục tiêu KPI');
       }
@@ -308,6 +335,63 @@ export default function EmployeeGoalPanel({
     summary.aggregateStatus !== 'APPROVED' &&
     summary.aggregateStatus !== 'SUBMITTED';
   const weightIsBalanced = Math.abs(summary.totalWeight - 100) <= 0.01;
+  const availableCatalogCount = catalogItems.filter((c) => !c.alreadyPicked).length;
+
+  const filteredCatalogItems = catalogItems.filter((item) => {
+    const kw = catalogSearchText.trim().toLowerCase();
+    if (!kw) return true;
+    return (
+      item.issueContext.toLowerCase().includes(kw) ||
+      item.title.toLowerCase().includes(kw) ||
+      item.expectedOutput.toLowerCase().includes(kw) ||
+      (item.description || '').toLowerCase().includes(kw)
+    );
+  });
+
+  const selectedCatalogWeight =
+    Math.round(
+      catalogItems
+        .filter((item) => selectedCatalogIds.includes(item.id))
+        .reduce((sum, item) => sum + item.suggestedWeight, 0) * 100
+    ) / 100;
+
+  const handleOpenCatalogModal = () => {
+    setCatalogSearchText('');
+    setSelectedCatalogIds([]);
+    setCatalogModalOpen(true);
+  };
+
+  const handlePickFromCatalog = async () => {
+    if (!activePeriod || selectedCatalogIds.length === 0) {
+      message.warning('Vui lòng chọn ít nhất 1 mục tiêu từ bảng KPI có sẵn!');
+      return;
+    }
+    setPickingCatalog(true);
+    try {
+      const res = await fetch('/api/goals/catalog/pick', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          periodId: activePeriod.id,
+          catalogIds: selectedCatalogIds.map((id) => Number(id)),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        message.success(data.message);
+        setCatalogModalOpen(false);
+        setSelectedCatalogIds([]);
+        await loadGoals(activePeriod.id);
+        void onGoalsChanged?.();
+      } else {
+        message.error(data.error || 'Không thể nhận mục tiêu từ bảng KPI có sẵn');
+      }
+    } catch {
+      message.error('Lỗi kết nối khi nhận mục tiêu KPI');
+    } finally {
+      setPickingCatalog(false);
+    }
+  };
 
   const columns: ColumnsType<EmployeeGoalItem> = [
     {
@@ -322,17 +406,34 @@ export default function EmployeeGoalPanel({
     {
       title: 'Mục tiêu KPI & Mô tả',
       key: 'title',
-      width: 290,
-      render: (_: unknown, record: EmployeeGoalItem) => (
-        <div className="space-y-1 text-left">
-          <div className="font-bold text-slate-900 text-xs">{record.title}</div>
-          {record.description && (
-            <div className="text-xs text-slate-600 text-justify [text-align-last:left]">
-              {record.description}
+      width: 300,
+      render: (_: unknown, record: EmployeeGoalItem) => {
+        const sourceCfg =
+          record.source && record.source !== 'SELF' ? GOAL_SOURCE_CONFIG[record.source] : null;
+        const issueText = record.issueContext || record.catalogItem?.issueContext;
+        return (
+          <div className="space-y-1 text-left">
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="font-bold text-slate-900 text-xs">{record.title}</span>
+              {sourceCfg && (
+                <Tag color={sourceCfg.color} className="m-0 text-[10px] font-semibold">
+                  {sourceCfg.label}
+                </Tag>
+              )}
             </div>
-          )}
-        </div>
-      ),
+            {issueText && (
+              <div className="text-[11px] font-medium text-rose-700 bg-rose-50/70 border border-rose-200/70 rounded px-1.5 py-0.5 leading-snug">
+                Vấn đề gốc: {issueText}
+              </div>
+            )}
+            {record.description && (
+              <div className="text-xs text-slate-600 text-justify [text-align-last:left]">
+                {record.description}
+              </div>
+            )}
+          </div>
+        );
+      },
     },
     {
       title: 'Kết quả đầu ra dự kiến',
@@ -389,33 +490,48 @@ export default function EmployeeGoalPanel({
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 118,
+      width: 150,
       align: 'center',
       render: (_: unknown, record: EmployeeGoalItem) => {
         const editable =
           !lockState.isGoalLocked &&
           (record.status === 'DRAFT' || record.status === 'REVISION_REQUESTED');
 
+        const commentBtn = (
+          <DirectCommentButton
+            targetType="GOAL"
+            targetId={record.id}
+            targetTitle={record.title}
+            initialCount={record.commentCount ?? record._count?.discussionComments ?? 0}
+            readOnly={lockState.isClosed}
+            compact
+          />
+        );
+
         if (!editable) {
           return (
-            <Tooltip
-              title={
-                record.status === 'APPROVED'
-                  ? 'Mục tiêu đã được phê duyệt & khóa làm căn cứ cuối kỳ'
-                  : 'Mục tiêu đang bị khóa chỉnh sửa'
-              }
-            >
-              <span className="inline-flex items-center gap-1 text-xs text-slate-500 font-medium">
-                <Lock className="w-3.5 h-3.5" />
-                Đã khóa
-              </span>
-            </Tooltip>
+            <div className="inline-flex items-center justify-center gap-1.5">
+              {commentBtn}
+              <Tooltip
+                title={
+                  record.status === 'APPROVED'
+                    ? 'Mục tiêu đã được phê duyệt & Khóa làm căn cứ cuối kỳ'
+                    : 'Mục tiêu đang bị khóa chỉnh sửa'
+                }
+              >
+                <span className="inline-flex items-center gap-1 text-xs text-slate-500 font-medium">
+                  <Lock className="w-3.5 h-3.5" />
+                  Đã khóa
+                </span>
+              </Tooltip>
+            </div>
           );
         }
 
         return (
           <Space size={4}>
-            <Tooltip title="Chỉnh sửa mục tiêu">
+            {commentBtn}
+            <Tooltip title="Chỉnh sửa tỷ trọng hoặc chi tiết kế hoạch">
               <Button
                 size="small"
                 type="text"
@@ -423,22 +539,30 @@ export default function EmployeeGoalPanel({
                 onClick={() => openEditModal(record)}
               />
             </Tooltip>
-            <Popconfirm
-              title="Xóa mục tiêu KPI này?"
-              okText="Xóa"
-              cancelText="Hủy"
-              okButtonProps={{ danger: true }}
-              onConfirm={() => handleDeleteGoal(record.id)}
-            >
-              <Tooltip title="Xóa mục tiêu">
-                <Button
-                  size="small"
-                  type="text"
-                  danger
-                  icon={<Trash2 className="w-3.5 h-3.5" />}
-                />
+            {record.source === 'MANAGER_ASSIGNED' ? (
+              <Tooltip title="Mục tiêu do quản lý giao trực tiếp, không thể tự xóa">
+                <span className="inline-flex items-center px-1 text-slate-500">
+                  <Lock className="w-3.5 h-3.5" />
+                </span>
               </Tooltip>
-            </Popconfirm>
+            ) : (
+              <Popconfirm
+                title="Xóa mục tiêu KPI này?"
+                okText="Xóa"
+                cancelText="Hủy"
+                okButtonProps={{ danger: true }}
+                onConfirm={() => handleDeleteGoal(record.id)}
+              >
+                <Tooltip title="Xóa mục tiêu">
+                  <Button
+                    size="small"
+                    type="text"
+                    danger
+                    icon={<Trash2 className="w-3.5 h-3.5" />}
+                  />
+                </Tooltip>
+              </Popconfirm>
+            )}
           </Space>
         );
       },
@@ -455,27 +579,33 @@ export default function EmployeeGoalPanel({
           </div>
           <div>
             <h3 className="font-bold text-slate-900 text-base m-0">
-              Đăng ký Mục tiêu KPI Đầu kỳ
+              Đăng ký mục tiêu KPI đầu kỳ
             </h3>
             <p className="text-xs text-slate-600 m-0">
-              Lập danh sách mục tiêu công việc cá nhân, kết quả đầu ra dự kiến, tỷ trọng (%) và hạn hoàn thành để gửi Trưởng bộ phận phê duyệt.
+              Lập danh sách mục tiêu công việc cá nhân, kết quả đầu ra dự kiến, tỷ trọng (%) và hạn hoàn thành để gửi trưởng bộ phận phê duyệt.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Select
+            size="middle"
             value={selectedPeriodId ?? undefined}
-            onChange={(val) => setSelectedPeriodId(val)}
+            onChange={(val) => {
+              setSelectedPeriodId(val);
+              setRequestedPeriodId(val);
+            }}
+            popupMatchSelectWidth={false}
             placeholder="Chọn kỳ đánh giá"
-            className="w-64 sm:w-72"
+            className="w-60 sm:w-72"
             options={periods.map((p) => ({
               value: p.id,
               label: `${p.name} (${p.status})`,
             }))}
           />
           <Button
-            icon={<RefreshCw className="w-4 h-4" />}
+            size="middle"
+            icon={<RefreshCw className="w-3.5 h-3.5" />}
             onClick={() => loadGoals(activePeriod?.id)}
             loading={loading}
             className="rounded-xl"
@@ -483,14 +613,26 @@ export default function EmployeeGoalPanel({
             Làm mới
           </Button>
           {canAddGoal && (
-            <Button
-              type="primary"
-              icon={<Plus className="w-4 h-4" />}
-              onClick={openCreateModal}
-              className="rounded-xl bg-indigo-600 font-semibold"
-            >
-              Thêm mục tiêu KPI
-            </Button>
+            <>
+              <Button
+                size="middle"
+                icon={<BookOpenCheck className="w-3.5 h-3.5 text-indigo-600" />}
+                onClick={handleOpenCatalogModal}
+                className="rounded-xl border-indigo-300 text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100 font-semibold"
+              >
+                Chọn từ bảng KPI có sẵn
+                {availableCatalogCount > 0 ? ` (${availableCatalogCount})` : ''}
+              </Button>
+              <Button
+                size="middle"
+                type="primary"
+                icon={<Plus className="w-4 h-4" />}
+                onClick={openCreateModal}
+                className="rounded-xl bg-indigo-600 font-semibold"
+              >
+                Thêm mục tiêu KPI
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -522,7 +664,7 @@ export default function EmployeeGoalPanel({
                   ? 'Kỳ đánh giá đã khóa sổ (CLOSED).'
                   : lockState.isPastGoalDeadline
                   ? 'Đã quá hạn đăng ký mục tiêu KPI đầu kỳ.'
-                  : 'Đang mở đăng ký & chỉnh sửa mục tiêu KPI.'}
+                  : 'Đang mở đăng ký & Chỉnh sửa mục tiêu KPI.'}
               </div>
             </div>
           </div>
@@ -535,7 +677,7 @@ export default function EmployeeGoalPanel({
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="text-xs font-semibold text-slate-600">
-              Tổng tỷ trọng KPI kỳ này (Bắt buộc đủ 100% khi gửi duyệt)
+              Tổng tỷ trọng KPI kỳ này (bắt buộc đủ 100% khi gửi duyệt)
             </div>
             <div className="flex items-center gap-2 mt-0.5">
               <span
@@ -574,7 +716,7 @@ export default function EmployeeGoalPanel({
         <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
           <span>
-            Tài khoản của bạn hiện chưa được gán <strong>Người quản lý trực tiếp</strong> nên chưa thể gửi bộ KPI đi phê duyệt. Vui lòng liên hệ HR để cập nhật.
+            Tài khoản của bạn hiện chưa được gán <strong>người quản lý trực tiếp</strong> nên chưa thể gửi bộ KPI đi phê duyệt. Vui lòng liên hệ HR để cập nhật.
           </span>
         </div>
       )}
@@ -599,7 +741,7 @@ export default function EmployeeGoalPanel({
         <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>
-            Toàn bộ mục tiêu KPI đầu kỳ của bạn đã được <strong>Trưởng bộ phận phê duyệt & khóa</strong> làm căn cứ đánh giá hiệu suất cuối kỳ.
+            Toàn bộ mục tiêu KPI đầu kỳ của bạn đã được <strong>trưởng bộ phận phê duyệt & Khóa</strong> làm căn cứ đánh giá hiệu suất cuối kỳ.
           </span>
         </div>
       )}
@@ -627,8 +769,8 @@ export default function EmployeeGoalPanel({
           </div>
 
           <Popconfirm
-            title="Gửi bộ mục tiêu KPI lên Trưởng bộ phận phê duyệt?"
-            description="Sau khi gửi, các mục tiêu sẽ chuyển sang trạng thái Chờ phê duyệt và tạm khóa chỉnh sửa."
+            title="Gửi bộ mục tiêu KPI lên trưởng bộ phận phê duyệt?"
+            description="Sau khi gửi, các mục tiêu sẽ chuyển sang trạng thái chờ phê duyệt và tạm khóa chỉnh sửa."
             okText="Xác nhận gửi"
             cancelText="Kiểm tra lại"
             onConfirm={handleSubmitGoals}
@@ -639,7 +781,7 @@ export default function EmployeeGoalPanel({
               loading={submitting}
               className="h-10 rounded-xl bg-indigo-600 font-semibold shadow-sm"
             >
-              Gửi Trưởng bộ phận phê duyệt KPI
+              Gửi trưởng bộ phận phê duyệt KPI
             </Button>
           </Popconfirm>
         </div>
@@ -725,6 +867,167 @@ export default function EmployeeGoalPanel({
               />
             </div>
           </div>
+        </div>
+      </Modal>
+
+      {/* Pick from Prepared KPI Catalog Modal */}
+      <Modal
+        title={
+          <div className="flex items-center gap-2 font-bold text-slate-900">
+            <BookOpenCheck className="w-5 h-5 text-indigo-600" />
+            Bảng KPI có sẵn (xuất phát từ vấn đề tồn đọng sau họp)
+          </div>
+        }
+        open={catalogModalOpen}
+        onCancel={() => setCatalogModalOpen(false)}
+        width={960}
+        destroyOnHidden
+        footer={[
+          <div
+            key="footer-bar"
+            className="flex flex-wrap items-center justify-between gap-3 w-full"
+          >
+            <div className="text-xs text-slate-600">
+              Đã chọn <strong className="text-indigo-700 tabular-nums">{selectedCatalogIds.length}</strong> mục tiêu
+              {selectedCatalogIds.length > 0 && (
+                <span>
+                  {' '}
+                  • Tỷ trọng gợi ý thêm:{' '}
+                  <strong className="text-indigo-700 tabular-nums">+{selectedCatalogWeight}%</strong>
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button onClick={() => setCatalogModalOpen(false)} className="rounded-xl">
+                Đóng
+              </Button>
+              <Button
+                type="primary"
+                disabled={selectedCatalogIds.length === 0}
+                loading={pickingCatalog}
+                onClick={handlePickFromCatalog}
+                className="rounded-xl bg-indigo-600 font-semibold"
+              >
+                Nhận {selectedCatalogIds.length > 0 ? selectedCatalogIds.length : ''} mục tiêu vào KPI của tôi
+              </Button>
+            </div>
+          </div>,
+        ]}
+      >
+        <div className="space-y-3 mt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+            <div className="text-xs text-slate-700">
+              Chọn các công việc mục tiêu phù hợp với vai trò của bạn để đưa vào danh sách KPI kỳ{' '}
+              <strong>{activePeriod?.name || ''}</strong>, sau đó điều chỉnh đủ 100% tỷ trọng và gửi duyệt.
+            </div>
+            <Input
+              size="middle"
+              allowClear
+              prefix={<Search className="w-3.5 h-3.5 text-slate-400" />}
+              placeholder="Tìm theo vấn đề hoặc tên KPI..."
+              value={catalogSearchText}
+              onChange={(e) => setCatalogSearchText(e.target.value)}
+              className="w-64 rounded-lg"
+            />
+          </div>
+
+          <Table
+            bordered
+            rowKey="id"
+            size="small"
+            dataSource={filteredCatalogItems}
+            pagination={{ pageSize: 6, showSizeChanger: false }}
+            scroll={{ x: 860 }}
+            rowSelection={{
+              selectedRowKeys: selectedCatalogIds,
+              onChange: (keys) => setSelectedCatalogIds(keys),
+              getCheckboxProps: (record) => ({
+                disabled: Boolean(record.alreadyPicked),
+              }),
+            }}
+            locale={{
+              emptyText:
+                'Hiện chưa có mục tiêu nào trong bảng KPI có sẵn của công ty / phòng ban cho kỳ này.',
+            }}
+            columns={[
+              {
+                title: 'Vấn đề tồn đọng cần khắc phục',
+                key: 'issueContext',
+                width: 240,
+                render: (_: unknown, record: GoalCatalogItem) => (
+                  <div className="space-y-1 text-left">
+                    {record.department ? (
+                      <Tag color="blue" className="m-0 text-[10px] font-semibold">
+                        {record.department.name}
+                      </Tag>
+                    ) : (
+                      <Tag color="purple" className="m-0 text-[10px] font-semibold">
+                        Toàn công ty
+                      </Tag>
+                    )}
+                    <div className="text-xs font-semibold text-rose-800 bg-rose-50/70 border border-rose-200/70 rounded px-2 py-1 leading-snug">
+                      {record.issueContext}
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                title: 'Mục tiêu công việc & Kết quả đầu ra',
+                key: 'title',
+                render: (_: unknown, record: GoalCatalogItem) => (
+                  <div className="space-y-1 text-left">
+                    <div className="font-bold text-slate-900 text-xs">{record.title}</div>
+                    <div className="text-xs text-slate-700 text-justify [text-align-last:left]">
+                      <strong>Đầu ra:</strong> {record.expectedOutput}
+                    </div>
+                    {record.description && (
+                      <div className="text-[11px] text-slate-500 text-justify [text-align-last:left]">
+                        {record.description}
+                      </div>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                title: 'Tỷ trọng gợi ý',
+                dataIndex: 'suggestedWeight',
+                key: 'suggestedWeight',
+                width: 105,
+                align: 'center',
+                render: (w: number) => (
+                  <span className="font-bold text-indigo-700 tabular-nums">{w}%</span>
+                ),
+              },
+              {
+                title: 'Hạn dự kiến',
+                dataIndex: 'defaultDueDate',
+                key: 'defaultDueDate',
+                width: 105,
+                align: 'center',
+                render: (val: string) => (
+                  <span className="text-xs text-slate-700 tabular-nums">
+                    {new Date(val).toLocaleDateString('vi-VN')}
+                  </span>
+                ),
+              },
+              {
+                title: 'Trạng thái',
+                key: 'picked',
+                width: 112,
+                align: 'center',
+                render: (_: unknown, record: GoalCatalogItem) =>
+                  record.alreadyPicked ? (
+                    <Tag color="green" className="m-0 font-semibold">
+                      Đã chọn
+                    </Tag>
+                  ) : (
+                    <Tag color="blue" className="m-0 font-semibold">
+                      Có sẵn
+                    </Tag>
+                  ),
+              },
+            ]}
+          />
         </div>
       </Modal>
     </div>

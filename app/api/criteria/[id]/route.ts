@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { parsePositiveInt } from '@/lib/evaluation-utils';
 
 // GET: Chi tiết tiêu chí theo ID
 export async function GET(
@@ -14,8 +15,8 @@ export async function GET(
     }
 
     const { id } = await params;
-    const criterionId = parseInt(id, 10);
-    if (isNaN(criterionId)) {
+    const criterionId = parsePositiveInt(id);
+    if (!criterionId) {
       return NextResponse.json({ error: 'ID không hợp lệ' }, { status: 400 });
     }
 
@@ -46,38 +47,63 @@ export async function PUT(
 ) {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'HR') {
-      return NextResponse.json({ error: 'Chỉ Hội đồng Nhân sự (HR) mới có quyền chỉnh sửa tiêu chí' }, { status: 403 });
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+    if (session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ hội đồng nhân sự (HR) mới có quyền chỉnh sửa tiêu chí' }, { status: 403 });
     }
 
     const { id } = await params;
-    const criterionId = parseInt(id, 10);
-    if (isNaN(criterionId)) {
+    const criterionId = parsePositiveInt(id);
+    if (!criterionId) {
       return NextResponse.json({ error: 'ID không hợp lệ' }, { status: 400 });
     }
 
-    const body = await request.json();
-    const { name, category, description, behaviorGuide } = body;
+    const existingCriterion = await prisma.criterion.findUnique({ where: { id: criterionId } });
+    if (!existingCriterion) {
+      return NextResponse.json({ error: 'Không tìm thấy tiêu chí' }, { status: 404 });
+    }
 
-    if (!name || !name.trim()) {
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Dữ liệu gửi lên không đúng định dạng JSON' }, { status: 400 });
+    }
+
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const category =
+      body.category !== undefined
+        ? (typeof body.category === 'string' ? body.category.trim() : '')
+        : existingCriterion.category;
+    const description = typeof body.description === 'string' ? body.description.trim() || null : null;
+    const behaviorGuide = body.behaviorGuide;
+
+    if (!name) {
       return NextResponse.json({ error: 'Tên tiêu chí không được để trống' }, { status: 400 });
     }
 
-    if (category && !['KPI', 'NĂNG LỰC', 'THÁI ĐỘ'].includes(category)) {
+    if (!['KPI', 'NĂNG LỰC', 'THÁI ĐỘ'].includes(category)) {
       return NextResponse.json({ error: 'Nhóm tiêu chí phải là KPI, NĂNG LỰC hoặc THÁI ĐỘ' }, { status: 400 });
     }
 
-    let behaviorGuideStr = undefined;
+    let behaviorGuideStr: string | null | undefined = undefined;
     if (behaviorGuide !== undefined) {
-      behaviorGuideStr = typeof behaviorGuide === 'string' ? behaviorGuide : JSON.stringify(behaviorGuide);
+      if (behaviorGuide === null || behaviorGuide === '') {
+        behaviorGuideStr = null;
+      } else {
+        behaviorGuideStr =
+          typeof behaviorGuide === 'string' ? behaviorGuide : JSON.stringify(behaviorGuide);
+      }
     }
 
     const updated = await prisma.criterion.update({
       where: { id: criterionId },
       data: {
-        name: name.trim(),
+        name,
         category,
-        description: description?.trim() || null,
+        description,
         behaviorGuide: behaviorGuideStr,
       },
     });
@@ -99,13 +125,16 @@ export async function DELETE(
 ) {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'HR') {
-      return NextResponse.json({ error: 'Chỉ Hội đồng Nhân sự (HR) mới có quyền xóa tiêu chí' }, { status: 403 });
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+    if (session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ hội đồng nhân sự (HR) mới có quyền xóa tiêu chí' }, { status: 403 });
     }
 
     const { id } = await params;
-    const criterionId = parseInt(id, 10);
-    if (isNaN(criterionId)) {
+    const criterionId = parsePositiveInt(id);
+    if (!criterionId) {
       return NextResponse.json({ error: 'ID không hợp lệ' }, { status: 400 });
     }
 

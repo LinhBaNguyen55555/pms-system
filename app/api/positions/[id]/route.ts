@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { parsePositiveInt } from '@/lib/evaluation-utils';
 
 export async function PUT(
   req: Request,
@@ -8,13 +9,16 @@ export async function PUT(
 ) {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'HR') {
-      return NextResponse.json({ error: 'Chỉ phòng Nhân sự (HR) mới có quyền sửa chức danh' }, { status: 403 });
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+    if (session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ phòng nhân sự (HR) mới có quyền sửa chức danh' }, { status: 403 });
     }
 
     const { id } = await params;
-    const posId = parseInt(id, 10);
-    if (isNaN(posId)) {
+    const posId = parsePositiveInt(id);
+    if (!posId) {
       return NextResponse.json({ error: 'ID chức danh không hợp lệ!' }, { status: 400 });
     }
 
@@ -23,14 +27,19 @@ export async function PUT(
       return NextResponse.json({ error: 'Không tìm thấy chức danh!' }, { status: 404 });
     }
 
-    const { name, code } = await req.json();
-
-    if (!name || !code) {
-      return NextResponse.json({ error: 'Vui lòng cung cấp đầy đủ Tên và Mã chức danh!' }, { status: 400 });
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Dữ liệu gửi lên không đúng định dạng JSON!' }, { status: 400 });
     }
 
-    const cleanCode = code.trim().toUpperCase();
-    const cleanName = name.trim();
+    const cleanName = typeof body.name === 'string' ? body.name.trim() : '';
+    const cleanCode = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
+
+    if (!cleanName || !cleanCode) {
+      return NextResponse.json({ error: 'Vui lòng cung cấp đầy đủ tên và mã chức danh!' }, { status: 400 });
+    }
 
     const existing = await prisma.position.findFirst({
       where: {
@@ -59,18 +68,21 @@ export async function PUT(
 }
 
 export async function DELETE(
-  req: Request,
+  _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'HR') {
-      return NextResponse.json({ error: 'Chỉ phòng Nhân sự (HR) mới có quyền xóa chức danh' }, { status: 403 });
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+    if (session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ phòng nhân sự (HR) mới có quyền xóa chức danh' }, { status: 403 });
     }
 
     const { id } = await params;
-    const posId = parseInt(id, 10);
-    if (isNaN(posId)) {
+    const posId = parsePositiveInt(id);
+    if (!posId) {
       return NextResponse.json({ error: 'ID chức danh không hợp lệ!' }, { status: 400 });
     }
 
@@ -79,13 +91,21 @@ export async function DELETE(
       return NextResponse.json({ error: 'Không tìm thấy chức danh!' }, { status: 404 });
     }
 
-    const empCount = await prisma.employee.count({
-      where: { positionId: posId },
-    });
+    const [empCount, templateCount] = await Promise.all([
+      prisma.employee.count({ where: { positionId: posId } }),
+      prisma.appraisalTemplate.count({ where: { positionId: posId } }),
+    ]);
 
     if (empCount > 0) {
       return NextResponse.json(
         { error: `Không thể xóa chức danh đang được áp dụng cho ${empCount} nhân sự!` },
+        { status: 400 }
+      );
+    }
+
+    if (templateCount > 0) {
+      return NextResponse.json(
+        { error: `Không thể xóa chức danh đang gắn với ${templateCount} mẫu phiếu đánh giá!` },
         { status: 400 }
       );
     }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   App,
   Button,
@@ -17,6 +17,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import {
   Bell,
+  BookOpenCheck,
   CheckCircle2,
   Eye,
   Lock,
@@ -26,11 +27,14 @@ import {
 } from 'lucide-react';
 import {
   AGGREGATE_GOAL_STATUS_CONFIG,
+  GOAL_SOURCE_CONFIG,
   GOAL_STATUS_CONFIG,
   type EmployeeGoalItem,
   type GoalLockState,
   type TeamGoalGroup,
 } from './types';
+import DirectCommentButton from '@/components/comments/DirectCommentButton';
+import GoalCatalogSection from './GoalCatalogSection';
 
 interface PeriodOption {
   id: number;
@@ -74,6 +78,9 @@ export default function ManagerGoalReviewWorkspace({
     approvedAll: 0,
   });
 
+  // Active Sub-tab: Team KPI Review vs Problem-based KPI Catalog
+  const [subTab, setSubTab] = useState<'review' | 'catalog'>('review');
+
   // Active Drawer & Review Controls
   const [activeGroup, setActiveGroup] = useState<TeamGoalGroup | null>(null);
   const [approveNote, setApproveNote] = useState('');
@@ -82,6 +89,9 @@ export default function ManagerGoalReviewWorkspace({
   // Mandatory Note Modal for Request Revision
   const [revisionTarget, setRevisionTarget] = useState<RevisionModalTarget | null>(null);
   const [revisionReason, setRevisionReason] = useState('');
+
+  const loadedPeriodRef = useRef<number | null>(null);
+  const hasLoadedOnceRef = useRef(false);
 
   const loadTeamGoals = useCallback(async () => {
     setLoading(true);
@@ -95,6 +105,8 @@ export default function ManagerGoalReviewWorkspace({
         setActivePeriod(data.period || null);
         if (data.lockState) setLockState(data.lockState);
         if (data.summary) setSummary(data.summary);
+        loadedPeriodRef.current = data.period?.id ?? null;
+        hasLoadedOnceRef.current = true;
         setActiveGroup((prev) =>
           prev ? nextTeams.find((t) => t.employee.id === prev.employee.id) || null : null
         );
@@ -109,6 +121,13 @@ export default function ManagerGoalReviewWorkspace({
   }, [selectedPeriodId, message]);
 
   useEffect(() => {
+    if (
+      hasLoadedOnceRef.current &&
+      selectedPeriodId !== null &&
+      selectedPeriodId === loadedPeriodRef.current
+    ) {
+      return;
+    }
     let ignore = false;
     const qs = selectedPeriodId ? `?periodId=${selectedPeriodId}` : '';
     fetch(`/api/goals/team${qs}`)
@@ -120,6 +139,8 @@ export default function ManagerGoalReviewWorkspace({
           setActivePeriod(data.period || null);
           if (data.lockState) setLockState(data.lockState);
           if (data.summary) setSummary(data.summary);
+          loadedPeriodRef.current = data.period?.id ?? null;
+          hasLoadedOnceRef.current = true;
         } else {
           message.error(data.error || 'Lỗi tải danh sách mục tiêu KPI đội ngũ');
         }
@@ -283,7 +304,7 @@ export default function ManagerGoalReviewWorkspace({
           <span
             className={`tabular-nums font-bold ${
               row.summary.totalCount === 0
-                ? 'text-slate-400'
+                ? 'text-slate-500'
                 : balanced
                 ? 'text-emerald-700'
                 : 'text-amber-600'
@@ -341,7 +362,7 @@ export default function ManagerGoalReviewWorkspace({
 
           {(row.summary.aggregateStatus === 'EMPTY' || row.summary.aggregateStatus === 'DRAFT') &&
             activePeriod && (
-              <Tooltip title="Gửi chuông nhắc nhân sự hoàn thiện & nộp KPI đầu kỳ">
+              <Tooltip title="Gửi chuông nhắc nhân sự hoàn thiện & Nộp KPI đầu kỳ">
                 <Button
                   size="small"
                   icon={<Bell className="w-3.5 h-3.5 text-amber-600" />}
@@ -368,17 +389,34 @@ export default function ManagerGoalReviewWorkspace({
     {
       title: 'Mục tiêu KPI & Mô tả',
       key: 'title',
-      width: 240,
-      render: (_: unknown, record: EmployeeGoalItem) => (
-        <div className="space-y-1 text-left">
-          <div className="font-bold text-slate-900 text-xs">{record.title}</div>
-          {record.description && (
-            <div className="text-xs text-slate-600 text-justify [text-align-last:left]">
-              {record.description}
+      width: 260,
+      render: (_: unknown, record: EmployeeGoalItem) => {
+        const sourceCfg =
+          record.source && record.source !== 'SELF' ? GOAL_SOURCE_CONFIG[record.source] : null;
+        const issueText = record.issueContext || record.catalogItem?.issueContext;
+        return (
+          <div className="space-y-1 text-left">
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="font-bold text-slate-900 text-xs">{record.title}</span>
+              {sourceCfg && (
+                <Tag color={sourceCfg.color} className="m-0 text-[10px] font-semibold">
+                  {sourceCfg.label}
+                </Tag>
+              )}
             </div>
-          )}
-        </div>
-      ),
+            {issueText && (
+              <div className="text-[11px] font-medium text-rose-700 bg-rose-50/70 border border-rose-200/70 rounded px-1.5 py-0.5 leading-snug">
+                Vấn đề gốc: {issueText}
+              </div>
+            )}
+            {record.description && (
+              <div className="text-xs text-slate-600 text-justify [text-align-last:left]">
+                {record.description}
+              </div>
+            )}
+          </div>
+        );
+      },
     },
     {
       title: 'Kết quả đầu ra dự kiến',
@@ -435,24 +473,44 @@ export default function ManagerGoalReviewWorkspace({
     {
       title: 'Xử lý',
       key: 'reviewActions',
-      width: 150,
+      width: 195,
       align: 'center',
       render: (_: unknown, record: EmployeeGoalItem) => {
+        const commentBtn = (
+          <DirectCommentButton
+            targetType="GOAL"
+            targetId={record.id}
+            targetTitle={record.title}
+            initialCount={record.commentCount ?? record._count?.discussionComments ?? 0}
+            readOnly={lockState.isClosed}
+            compact
+          />
+        );
+
         if (lockState.isClosed || record.status === 'APPROVED') {
           return (
-            <span className="inline-flex items-center gap-1 text-xs text-emerald-700 font-semibold">
-              <Lock className="w-3.5 h-3.5" />
-              Đã khóa
-            </span>
+            <div className="inline-flex items-center justify-center gap-1.5">
+              {commentBtn}
+              <span className="inline-flex items-center gap-1 text-xs text-emerald-700 font-semibold">
+                <Lock className="w-3.5 h-3.5" />
+                Đã khóa
+              </span>
+            </div>
           );
         }
         if (record.status !== 'SUBMITTED') {
-          return <span className="text-xs text-slate-400">Chờ NV gửi</span>;
+          return (
+            <div className="inline-flex items-center justify-center gap-1.5">
+              {commentBtn}
+              <span className="text-xs text-slate-500">Chờ NV gửi</span>
+            </div>
+          );
         }
         return (
           <Space size={4}>
+            {commentBtn}
             <Popconfirm
-              title="Phê duyệt & khóa mục tiêu này?"
+              title="Phê duyệt & Khóa mục tiêu này?"
               okText="Phê duyệt"
               cancelText="Hủy"
               onConfirm={() => handleSingleApprove(record)}
@@ -486,12 +544,58 @@ export default function ManagerGoalReviewWorkspace({
 
   return (
     <div className="glass-card p-6 rounded-2xl space-y-5">
+      {/* Sub-navigation Switcher: Team Review vs Prepared KPI Catalog */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200">
+          <button
+            type="button"
+            onClick={() => setSubTab('review')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+              subTab === 'review'
+                ? 'bg-white text-indigo-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Target className="w-3.5 h-3.5" />
+            Rà soát & Phê duyệt KPI nhân viên
+            {summary.pendingReview > 0 && (
+              <Tag color="blue" className="m-0 text-[11px] font-bold rounded-full px-1.5 tabular-nums">
+                {summary.pendingReview}
+              </Tag>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('catalog')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+              subTab === 'catalog'
+                ? 'bg-white text-indigo-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <BookOpenCheck className="w-3.5 h-3.5" />
+            Bảng KPI có sẵn (từ vấn đề sau họp)
+          </button>
+        </div>
+      </div>
+
+      {subTab === 'catalog' ? (
+        <GoalCatalogSection
+          role="MANAGER"
+          periods={periods}
+          selectedPeriodId={selectedPeriodId}
+          onSelectPeriod={onSelectPeriod}
+          teamMembers={teams}
+          onAssigned={loadTeamGoals}
+        />
+      ) : (
+        <>
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200/80">
         <div>
           <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 m-0">
             <Target className="w-5 h-5 text-indigo-600" />
-            Rà soát & Phê duyệt Mục tiêu KPI Đầu kỳ
+            Rà soát & Phê duyệt mục tiêu KPI đầu kỳ
           </h3>
           <p className="text-xs text-slate-600 mt-0.5 m-0">
             Xem danh sách mục tiêu KPI nhân viên cấp dưới đã gửi, phê duyệt khóa làm căn cứ đánh giá hoặc yêu cầu sửa lại kèm lý do bắt buộc.
@@ -500,8 +604,10 @@ export default function ManagerGoalReviewWorkspace({
 
         <div className="flex flex-wrap items-center gap-2.5">
           <Select
+            size="middle"
             value={selectedPeriodId ?? undefined}
             onChange={onSelectPeriod}
+            popupMatchSelectWidth={false}
             placeholder="Chọn kỳ đánh giá"
             className="w-64 sm:w-72"
             options={periods.map((p) => ({
@@ -510,6 +616,7 @@ export default function ManagerGoalReviewWorkspace({
             }))}
           />
           <Button
+            size="middle"
             icon={<RefreshCw className="w-4 h-4" />}
             loading={loading}
             onClick={loadTeamGoals}
@@ -535,7 +642,7 @@ export default function ManagerGoalReviewWorkspace({
           </div>
         </div>
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
-          <div className="text-xs font-semibold text-emerald-700">Đã duyệt & khóa</div>
+          <div className="text-xs font-semibold text-emerald-700">Đã duyệt & Khóa</div>
           <div className="text-xl font-black text-emerald-800 tabular-nums mt-0.5">
             {summary.approvedAll}
           </div>
@@ -609,9 +716,9 @@ export default function ManagerGoalReviewWorkspace({
             />
 
             {!lockState.isClosed && activeGroup.summary.submittedCount > 0 && (
-              <div className="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200 space-y-3">
+              <div className="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200 space-y-3.5">
                 <div className="text-xs font-bold text-indigo-950">
-                  Xử lý nhanh toàn bộ {activeGroup.summary.submittedCount} mục tiêu đang Chờ phê duyệt
+                  Xử lý nhanh toàn bộ {activeGroup.summary.submittedCount} mục tiêu đang chờ phê duyệt
                 </div>
                 <Input.TextArea
                   rows={2}
@@ -620,36 +727,44 @@ export default function ManagerGoalReviewWorkspace({
                   placeholder="Ghi chú phê duyệt (tùy chọn khi phê duyệt)..."
                   className="rounded-xl text-xs"
                 />
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  <Button
-                    danger
-                    icon={<RotateCcw className="w-4 h-4" />}
-                    onClick={() => {
-                      setRevisionReason('');
-                      setRevisionTarget({ mode: 'TEAM', group: activeGroup });
-                    }}
-                    disabled={processingId === 'TEAM'}
-                    className="h-10 rounded-xl font-semibold"
-                  >
-                    Yêu cầu sửa lại (Kèm lý do)
-                  </Button>
+                <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 pt-3 border-t border-indigo-200/70">
+                  <span className="text-xs text-slate-600">
+                    Khóa KPI làm căn cứ cuối kỳ hoặc trả về nhân viên sửa lại.
+                  </span>
 
-                  <Popconfirm
-                    title="Phê duyệt & Khóa toàn bộ mục tiêu KPI đã nộp?"
-                    description="Sau khi phê duyệt, các mục tiêu sẽ được khóa làm căn cứ đánh giá cuối kỳ."
-                    okText="Phê duyệt & Khóa"
-                    cancelText="Kiểm tra lại"
-                    onConfirm={() => handleTeamApproveAll(activeGroup)}
-                  >
+                  <div className="flex items-center gap-2 shrink-0">
                     <Button
-                      type="primary"
-                      icon={<CheckCircle2 className="w-4 h-4" />}
-                      loading={processingId === 'TEAM'}
-                      className="h-10 rounded-xl bg-emerald-600 font-semibold"
+                      size="middle"
+                      danger
+                      icon={<RotateCcw className="w-3.5 h-3.5" />}
+                      onClick={() => {
+                        setRevisionReason('');
+                        setRevisionTarget({ mode: 'TEAM', group: activeGroup });
+                      }}
+                      disabled={processingId === 'TEAM'}
+                      className="rounded-lg font-semibold inline-flex items-center"
                     >
-                      Phê duyệt & Khóa KPI
+                      Yêu cầu sửa lại (kèm lý do)
                     </Button>
-                  </Popconfirm>
+
+                    <Popconfirm
+                      title="Phê duyệt & Khóa toàn bộ mục tiêu KPI đã nộp?"
+                      description="Sau khi phê duyệt, các mục tiêu sẽ được khóa làm căn cứ đánh giá cuối kỳ."
+                      okText="Phê duyệt & Khóa"
+                      cancelText="Kiểm tra lại"
+                      onConfirm={() => handleTeamApproveAll(activeGroup)}
+                    >
+                      <Button
+                        size="middle"
+                        type="primary"
+                        icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                        loading={processingId === 'TEAM'}
+                        className="rounded-lg font-semibold inline-flex items-center"
+                      >
+                        Phê duyệt & Khóa KPI
+                      </Button>
+                    </Popconfirm>
+                  </div>
                 </div>
               </div>
             )}
@@ -699,6 +814,8 @@ export default function ManagerGoalReviewWorkspace({
           </div>
         </div>
       </Modal>
+        </>
+      )}
     </div>
   );
 }

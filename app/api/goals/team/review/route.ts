@@ -13,14 +13,19 @@ export async function POST(request: NextRequest) {
     }
     if (session.role !== 'MANAGER' && session.role !== 'HR') {
       return NextResponse.json(
-        { error: 'Chỉ Trưởng bộ phận mới có quyền phê duyệt KPI nhân sự!' },
+        { error: 'Chỉ trưởng bộ phận mới có quyền phê duyệt KPI nhân sự!' },
         { status: 403 }
       );
     }
 
-    const body = await request.json();
-    const employeeId = parsePositiveInt(body?.employeeId);
-    const periodId = parsePositiveInt(body?.periodId);
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Dữ liệu gửi lên không đúng định dạng JSON' }, { status: 400 });
+    }
+    const employeeId = parsePositiveInt(body?.employeeId as string | number | null | undefined);
+    const periodId = parsePositiveInt(body?.periodId as string | number | null | undefined);
     const action = body?.action;
 
     if (!employeeId || !periodId) {
@@ -56,7 +61,7 @@ export async function POST(request: NextRequest) {
 
     if (submittedGoals.length === 0) {
       return NextResponse.json(
-        { error: 'Nhân viên này không có mục tiêu KPI nào đang ở trạng thái Chờ phê duyệt!' },
+        { error: 'Nhân viên này không có mục tiêu KPI nào đang ở trạng thái chờ phê duyệt!' },
         { status: 400 }
       );
     }

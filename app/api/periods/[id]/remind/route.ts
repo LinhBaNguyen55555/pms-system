@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { parsePositiveInt } from '@/lib/evaluation-utils';
 
 // POST: Gửi thông báo đôn đốc nộp bài có lưu vết Notification vào CSDL (US-03.4)
 export async function POST(
@@ -9,27 +10,54 @@ export async function POST(
 ) {
   try {
     const session = await getSession();
-    if (!session || (session.role !== 'HR' && session.role !== 'MANAGER')) {
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+    if (session.role !== 'HR' && session.role !== 'MANAGER') {
       return NextResponse.json({ error: 'Không có quyền gửi đôn đốc' }, { status: 403 });
     }
 
     const { id } = await params;
-    const periodId = parseInt(id, 10);
-    if (isNaN(periodId)) {
+    const periodId = parsePositiveInt(id);
+    if (!periodId) {
       return NextResponse.json({ error: 'Mã kỳ đánh giá không hợp lệ' }, { status: 400 });
     }
 
     const period = await prisma.appraisalPeriod.findUnique({
       where: { id: periodId },
-      select: { id: true, name: true, selfReviewDeadline: true },
+      select: { id: true, name: true, status: true, selfReviewDeadline: true },
     });
 
     if (!period) {
       return NextResponse.json({ error: 'Không tìm thấy kỳ đánh giá' }, { status: 404 });
     }
+    if (period.status === 'CLOSED') {
+      return NextResponse.json(
+        { error: 'Kỳ đánh giá đã khóa dữ liệu chỉ đọc (Read-only), không thể gửi thông báo đôn đốc!' },
+        { status: 403 }
+      );
+    }
 
-    const body = await request.json();
-    const { departmentId, employeeId, note } = body;
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const rawDeptId = body.departmentId;
+    const rawEmpId = body.employeeId;
+    const note = body.note;
+
+    let departmentId: number | null = null;
+    if (rawDeptId !== undefined && rawDeptId !== null && rawDeptId !== '') {
+      departmentId = parsePositiveInt(rawDeptId as string | number);
+      if (!departmentId) {
+        return NextResponse.json({ error: 'Mã phòng ban không hợp lệ' }, { status: 400 });
+      }
+    }
+
+    let employeeId: number | null = null;
+    if (rawEmpId !== undefined && rawEmpId !== null && rawEmpId !== '') {
+      employeeId = parsePositiveInt(rawEmpId as string | number);
+      if (!employeeId) {
+        return NextResponse.json({ error: 'Mã nhân sự không hợp lệ' }, { status: 400 });
+      }
+    }
 
     const employeeFilter: Record<string, unknown> = { isActive: true };
 
@@ -37,12 +65,12 @@ export async function POST(
       if (!session.employeeId) {
         return NextResponse.json({ error: 'Tài khoản quản lý chưa liên kết hồ sơ nhân sự' }, { status: 403 });
       }
-      if (departmentId && Number(departmentId) !== session.departmentId) {
+      if (departmentId !== null && departmentId !== session.departmentId) {
         return NextResponse.json({ error: 'Trưởng phòng chỉ được đôn đốc phòng ban thuộc quyền quản lý!' }, { status: 403 });
       }
-      if (employeeId) {
+      if (employeeId !== null) {
         const targetEmp = await prisma.employee.findUnique({
-          where: { id: Number(employeeId) },
+          where: { id: employeeId },
           select: { managerId: true },
         });
         if (!targetEmp || targetEmp.managerId !== session.employeeId) {
@@ -51,8 +79,8 @@ export async function POST(
       } else {
         employeeFilter.managerId = session.employeeId;
       }
-    } else if (departmentId && !employeeId) {
-      employeeFilter.departmentId = Number(departmentId);
+    } else if (departmentId !== null) {
+      employeeFilter.departmentId = departmentId;
     }
 
     const whereForm: Record<string, unknown> = {
@@ -61,8 +89,8 @@ export async function POST(
       employee: employeeFilter,
     };
 
-    if (employeeId) {
-      whereForm.employeeId = Number(employeeId);
+    if (employeeId !== null) {
+      whereForm.employeeId = employeeId;
     }
 
     const pendingForms = await prisma.evaluationForm.findMany({

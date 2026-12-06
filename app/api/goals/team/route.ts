@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
 
     if (session.role !== 'MANAGER' && session.role !== 'HR') {
       return NextResponse.json(
-        { error: 'Chỉ Trưởng bộ phận hoặc HR mới có quyền xem danh sách KPI đội ngũ' },
+        { error: 'Chỉ trưởng bộ phận hoặc HR mới có quyền xem danh sách KPI đội ngũ' },
         { status: 403 }
       );
     }
@@ -45,6 +45,7 @@ export async function GET(request: NextRequest) {
     }
 
     const subordinates = await prisma.employee.findMany({
+      relationLoadStrategy: 'join',
       where: {
         managerId: session.employeeId,
         isActive: true,
@@ -61,6 +62,9 @@ export async function GET(request: NextRequest) {
           where: { periodId: targetPeriod.id },
           include: {
             reviewedBy: { select: { id: true, code: true, fullName: true } },
+            assignedBy: { select: { id: true, code: true, fullName: true } },
+            catalogItem: { select: { id: true, issueContext: true, departmentId: true } },
+            _count: { select: { discussionComments: true } },
           },
           orderBy: { id: 'asc' },
         },

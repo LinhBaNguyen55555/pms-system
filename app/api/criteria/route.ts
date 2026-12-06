@@ -48,14 +48,26 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'HR') {
-      return NextResponse.json({ error: 'Chỉ Hội đồng Nhân sự (HR) mới có quyền tạo tiêu chí' }, { status: 403 });
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+    if (session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ hội đồng nhân sự (HR) mới có quyền tạo tiêu chí' }, { status: 403 });
     }
 
-    const body = await request.json();
-    const { name, category, description, behaviorGuide } = body;
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Dữ liệu gửi lên không đúng định dạng JSON' }, { status: 400 });
+    }
 
-    if (!name || !name.trim()) {
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const category = typeof body.category === 'string' ? body.category.trim() : '';
+    const description = typeof body.description === 'string' ? body.description.trim() || null : null;
+    const behaviorGuide = body.behaviorGuide;
+
+    if (!name) {
       return NextResponse.json({ error: 'Tên tiêu chí không được để trống' }, { status: 400 });
     }
 
@@ -63,16 +75,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Nhóm tiêu chí phải là KPI, NĂNG LỰC hoặc THÁI ĐỘ' }, { status: 400 });
     }
 
-    let behaviorGuideStr = null;
-    if (behaviorGuide) {
+    let behaviorGuideStr: string | null = null;
+    if (behaviorGuide !== undefined && behaviorGuide !== null && behaviorGuide !== '') {
       behaviorGuideStr = typeof behaviorGuide === 'string' ? behaviorGuide : JSON.stringify(behaviorGuide);
     }
 
     const criterion = await prisma.criterion.create({
       data: {
-        name: name.trim(),
+        name,
         category,
-        description: description?.trim() || null,
+        description,
         behaviorGuide: behaviorGuideStr,
       },
     });

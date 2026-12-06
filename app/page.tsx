@@ -30,10 +30,13 @@ import { gsap } from 'gsap';
 import confetti from 'canvas-confetti';
 import NotificationPanel from '@/components/evaluations/NotificationPanel';
 import SelfEvaluationPanel from '@/components/evaluations/SelfEvaluationPanel';
+import EvaluationHistoryPanel from '@/components/evaluations/EvaluationHistoryPanel';
 import ManagerEvaluationWorkspace from '@/components/evaluations/ManagerEvaluationWorkspace';
 import CouncilReviewSection from '@/components/evaluations/CouncilReviewSection';
+import AuditLogAndBackupWorkspace from '@/components/evaluations/AuditLogAndBackupWorkspace';
 import EmployeeGoalPanel from '@/components/goals/EmployeeGoalPanel';
 import ManagerGoalReviewWorkspace from '@/components/goals/ManagerGoalReviewWorkspace';
+import GoalCatalogSection from '@/components/goals/GoalCatalogSection';
 import type {
   EvaluationFormRecord,
   GradingScaleItem,
@@ -77,8 +80,6 @@ import {
   Clock,
   Send,
   Play,
-  CheckCircle,
-  XCircle,
   RefreshCw,
   Bell,
   BarChart3,
@@ -86,6 +87,9 @@ import {
   Unlock,
   Copy,
   ClipboardCheck,
+  BookOpenCheck,
+  DatabaseBackup,
+  History as HistoryIcon,
 } from 'lucide-react';
 
 // ==========================================
@@ -488,9 +492,11 @@ export default function PMSDashboard() {
   // Session & View State
   const [session, setSession] = useState<UserSession | null>(null);
   const sessionRoleRef = useRef<string | undefined>(undefined);
+  const sessionEmployeeIdRef = useRef<number | undefined>(undefined);
   useEffect(() => {
     sessionRoleRef.current = session?.role;
-  }, [session?.role]);
+    sessionEmployeeIdRef.current = session?.employeeId;
+  }, [session?.role, session?.employeeId]);
 
   const [activeTab, setActiveTab] = useState<
     | 'employees'
@@ -502,9 +508,12 @@ export default function PMSDashboard() {
     | 'periods'
     | 'progress_dashboard'
     | 'council_review'
+    | 'audit_backup'
     | 'org_chart'
   >('employees');
   const [managerViewTab, setManagerViewTab] = useState<'evaluations' | 'goals' | 'subordinates' | 'self_eval'>('evaluations');
+  const [employeeViewTab, setEmployeeViewTab] = useState<'current' | 'history'>('current');
+  const [historyRefreshTrigger, setHistoryRefreshTrigger] = useState(0);
   const [loading, setLoading] = useState(false);
 
   // Core Data State
@@ -608,6 +617,7 @@ export default function PMSDashboard() {
   const [myEvaluation, setMyEvaluation] = useState<MyEvaluationForm | null>(null);
   const [periodSearchText, setPeriodSearchText] = useState('');
   const [periodStatusFilter, setPeriodStatusFilter] = useState<string>('ALL');
+  const [hrCatalogModalOpen, setHrCatalogModalOpen] = useState(false);
 
   // Login Form State
   const [loginForm] = Form.useForm();
@@ -636,77 +646,253 @@ export default function PMSDashboard() {
     }
   }, [message]);
 
-  const fetchData = useCallback(async (roleOverride?: unknown) => {
-    setLoading(true);
+  const refreshMyEvaluationOnly = useCallback(async (withNotifs = false) => {
     try {
-      const targetRole =
-        typeof roleOverride === 'string' ? roleOverride : sessionRoleRef.current;
-
-      const [empRes, deptRes, posRes, orgRes, critRes, tmplRes, gradeRes, periodRes, myFormRes, notifRes] = await Promise.all([
-        fetch('/api/employees'),
-        fetch('/api/departments'),
-        fetch('/api/positions'),
-        fetch('/api/org-chart'),
-        fetch('/api/criteria'),
-        fetch('/api/templates'),
-        fetch('/api/grading-scales'),
-        fetch('/api/periods'),
+      const [myFormRes, notifRes] = await Promise.all([
         fetch('/api/evaluations/my-form'),
-        fetch('/api/notifications'),
+        withNotifs ? fetch('/api/notifications') : Promise.resolve(null),
       ]);
-
-      const [empData, deptData, posData, orgData, critData, tmplData, gradeData, periodData, myFormData, notifData] =
-        await Promise.all([
-          empRes.json(),
-          deptRes.json(),
-          posRes.json(),
-          orgRes.json(),
-          critRes.json(),
-          tmplRes.json(),
-          gradeRes.json(),
-          periodRes.json(),
-          myFormRes.json(),
-          notifRes.json(),
-        ]);
-
-      if (Array.isArray(empData)) setEmployees(empData);
-      if (Array.isArray(deptData)) setDepartments(deptData);
-      if (Array.isArray(posData)) setPositions(posData);
-      if (Array.isArray(orgData)) setOrgChart(orgData);
-      if (critData?.criteria && Array.isArray(critData.criteria)) setCriteria(critData.criteria);
-      if (tmplData?.templates && Array.isArray(tmplData.templates)) setTemplates(tmplData.templates);
-      if (gradeData?.gradingScales && Array.isArray(gradeData.gradingScales)) setGradingScales(gradeData.gradingScales);
-      if (periodData?.periods && Array.isArray(periodData.periods)) {
-        setPeriods(periodData.periods);
-        if (periodData.periods.length > 0) {
-          const openPeriod = periodData.periods.find((p: AppraisalPeriod) => p.status === 'OPEN');
-          const defaultPid = openPeriod ? openPeriod.id : periodData.periods[0].id;
-          const prevPid = selectedPeriodIdRef.current;
-          const stillExists = prevPid && periodData.periods.some((p: AppraisalPeriod) => p.id === prevPid);
-          const resolvedPid = stillExists ? prevPid : defaultPid;
-          setSelectedPeriodId(resolvedPid);
-          if (targetRole === 'HR' || targetRole === 'MANAGER') {
-            fetchProgressData(resolvedPid);
-          }
-        } else {
-          setSelectedPeriodId(null);
-          setProgressData(null);
-        }
-      }
+      const myFormData = await myFormRes.json();
       if (myFormData && (myFormData.form || myFormData.message)) {
         setMyEvaluation(myFormData);
+        if (Array.isArray(myFormData.gradingScales)) {
+          setGradingScales(myFormData.gradingScales);
+        }
       }
-      if (notifData && Array.isArray(notifData.notifications)) {
-        setNotifications(notifData.notifications);
-        setUnreadNotifCount(Number(notifData.unreadCount) || 0);
+      if (notifRes) {
+        const notifData = await notifRes.json();
+        if (notifData && Array.isArray(notifData.notifications)) {
+          setNotifications(notifData.notifications);
+          setUnreadNotifCount(Number(notifData.unreadCount) || 0);
+        }
       }
-    } catch (err) {
-      console.error(err);
-      message.error('Lỗi khi tải dữ liệu hệ thống!');
-    } finally {
-      setLoading(false);
+    } catch {
+      // Keep current state cleanly
     }
-  }, [fetchProgressData, message]);
+  }, []);
+
+  const refreshResource = useCallback(
+    async (
+      ...resources: Array<
+        | 'employees'
+        | 'departments'
+        | 'positions'
+        | 'org_chart'
+        | 'criteria'
+        | 'templates'
+        | 'grading_scales'
+        | 'periods'
+      >
+    ) => {
+      try {
+        await Promise.all(
+          resources.map(async (resName) => {
+            if (resName === 'employees') {
+              const r = await fetch('/api/employees');
+              const d = await r.json();
+              if (Array.isArray(d)) setEmployees(d);
+            } else if (resName === 'departments') {
+              const r = await fetch('/api/departments');
+              const d = await r.json();
+              if (Array.isArray(d)) setDepartments(d);
+            } else if (resName === 'positions') {
+              const r = await fetch('/api/positions');
+              const d = await r.json();
+              if (Array.isArray(d)) setPositions(d);
+            } else if (resName === 'org_chart') {
+              const r = await fetch('/api/org-chart');
+              const d = await r.json();
+              if (Array.isArray(d)) setOrgChart(d);
+            } else if (resName === 'criteria') {
+              const r = await fetch('/api/criteria');
+              const d = await r.json();
+              if (Array.isArray(d?.criteria)) setCriteria(d.criteria);
+            } else if (resName === 'templates') {
+              const r = await fetch('/api/templates');
+              const d = await r.json();
+              if (Array.isArray(d?.templates)) setTemplates(d.templates);
+            } else if (resName === 'grading_scales') {
+              const r = await fetch('/api/grading-scales');
+              const d = await r.json();
+              if (Array.isArray(d?.gradingScales)) setGradingScales(d.gradingScales);
+            } else if (resName === 'periods') {
+              const r = await fetch('/api/periods');
+              const d = await r.json();
+              if (Array.isArray(d?.periods)) setPeriods(d.periods);
+            }
+          })
+        );
+      } catch {
+        // Silent background refresh
+      }
+    },
+    []
+  );
+
+  const handleOpenRubricLookup = useCallback(() => {
+    setRubricLookupOpen(true);
+    if (criteria.length === 0) {
+      void refreshResource('criteria', 'grading_scales');
+    }
+  }, [criteria.length, refreshResource]);
+
+  const fetchData = useCallback(
+    async (roleOverride?: unknown, opts?: { background?: boolean; employeeId?: number }) => {
+      if (!opts?.background) {
+        setLoading(true);
+      }
+      try {
+        const targetRole =
+          typeof roleOverride === 'string' ? roleOverride : sessionRoleRef.current;
+        const targetEmpId = opts?.employeeId ?? sessionEmployeeIdRef.current;
+
+        if (targetRole === 'EMPLOYEE') {
+          const [myFormRes, notifRes, periodRes] = await Promise.all([
+            fetch('/api/evaluations/my-form'),
+            fetch('/api/notifications'),
+            fetch('/api/periods'),
+          ]);
+          const [myFormData, notifData, periodData] = await Promise.all([
+            myFormRes.json(),
+            notifRes.json(),
+            periodRes.json(),
+          ]);
+          if (Array.isArray(periodData?.periods)) {
+            setPeriods(periodData.periods);
+          }
+          if (myFormData && (myFormData.form || myFormData.message)) {
+            setMyEvaluation(myFormData);
+            if (Array.isArray(myFormData.gradingScales)) {
+              setGradingScales(myFormData.gradingScales);
+            }
+          }
+          if (notifData && Array.isArray(notifData.notifications)) {
+            setNotifications(notifData.notifications);
+            setUnreadNotifCount(Number(notifData.unreadCount) || 0);
+          }
+          return;
+        }
+
+        if (targetRole === 'MANAGER') {
+          const empUrl = targetEmpId
+            ? `/api/employees?managerId=${targetEmpId}`
+            : '/api/employees';
+          const [empRes, critRes, gradeRes, periodRes, myFormRes, notifRes] = await Promise.all([
+            fetch(empUrl),
+            fetch('/api/criteria'),
+            fetch('/api/grading-scales'),
+            fetch('/api/periods'),
+            fetch('/api/evaluations/my-form'),
+            fetch('/api/notifications'),
+          ]);
+          const [empData, critData, gradeData, periodData, myFormData, notifData] =
+            await Promise.all([
+              empRes.json(),
+              critRes.json(),
+              gradeRes.json(),
+              periodRes.json(),
+              myFormRes.json(),
+              notifRes.json(),
+            ]);
+
+          if (Array.isArray(empData)) setEmployees(empData);
+          if (critData?.criteria && Array.isArray(critData.criteria)) setCriteria(critData.criteria);
+          if (gradeData?.gradingScales && Array.isArray(gradeData.gradingScales)) {
+            setGradingScales(gradeData.gradingScales);
+          }
+          if (periodData?.periods && Array.isArray(periodData.periods)) {
+            setPeriods(periodData.periods);
+            if (periodData.periods.length > 0) {
+              const openPeriod = periodData.periods.find((p: AppraisalPeriod) => p.status === 'OPEN');
+              const defaultPid = openPeriod ? openPeriod.id : periodData.periods[0].id;
+              const prevPid = selectedPeriodIdRef.current;
+              const stillExists =
+                prevPid && periodData.periods.some((p: AppraisalPeriod) => p.id === prevPid);
+              setSelectedPeriodId(stillExists ? prevPid : defaultPid);
+            } else {
+              setSelectedPeriodId(null);
+            }
+          }
+          if (myFormData && (myFormData.form || myFormData.message)) {
+            setMyEvaluation(myFormData);
+          }
+          if (notifData && Array.isArray(notifData.notifications)) {
+            setNotifications(notifData.notifications);
+            setUnreadNotifCount(Number(notifData.unreadCount) || 0);
+          }
+          return;
+        }
+
+        const [empRes, deptRes, posRes, orgRes, critRes, tmplRes, gradeRes, periodRes, notifRes] =
+          await Promise.all([
+            fetch('/api/employees'),
+            fetch('/api/departments'),
+            fetch('/api/positions'),
+            fetch('/api/org-chart'),
+            fetch('/api/criteria'),
+            fetch('/api/templates'),
+            fetch('/api/grading-scales'),
+            fetch('/api/periods'),
+            fetch('/api/notifications'),
+          ]);
+
+        const [empData, deptData, posData, orgData, critData, tmplData, gradeData, periodData, notifData] =
+          await Promise.all([
+            empRes.json(),
+            deptRes.json(),
+            posRes.json(),
+            orgRes.json(),
+            critRes.json(),
+            tmplRes.json(),
+            gradeRes.json(),
+            periodRes.json(),
+            notifRes.json(),
+          ]);
+
+        if (Array.isArray(empData)) setEmployees(empData);
+        if (Array.isArray(deptData)) setDepartments(deptData);
+        if (Array.isArray(posData)) setPositions(posData);
+        if (Array.isArray(orgData)) setOrgChart(orgData);
+        if (critData?.criteria && Array.isArray(critData.criteria)) setCriteria(critData.criteria);
+        if (tmplData?.templates && Array.isArray(tmplData.templates)) setTemplates(tmplData.templates);
+        if (gradeData?.gradingScales && Array.isArray(gradeData.gradingScales)) {
+          setGradingScales(gradeData.gradingScales);
+        }
+        if (periodData?.periods && Array.isArray(periodData.periods)) {
+          setPeriods(periodData.periods);
+          if (periodData.periods.length > 0) {
+            const openPeriod = periodData.periods.find((p: AppraisalPeriod) => p.status === 'OPEN');
+            const defaultPid = openPeriod ? openPeriod.id : periodData.periods[0].id;
+            const prevPid = selectedPeriodIdRef.current;
+            const stillExists =
+              prevPid && periodData.periods.some((p: AppraisalPeriod) => p.id === prevPid);
+            const resolvedPid = stillExists ? prevPid : defaultPid;
+            setSelectedPeriodId(resolvedPid);
+            if (targetRole === 'HR') {
+              fetchProgressData(resolvedPid);
+            }
+          } else {
+            setSelectedPeriodId(null);
+            setProgressData(null);
+          }
+        }
+        if (notifData && Array.isArray(notifData.notifications)) {
+          setNotifications(notifData.notifications);
+          setUnreadNotifCount(Number(notifData.unreadCount) || 0);
+        }
+      } catch (err) {
+        console.error(err);
+        if (!opts?.background) {
+          message.error('Lỗi khi tải dữ liệu hệ thống!');
+        }
+      } finally {
+        if (!opts?.background) {
+          setLoading(false);
+        }
+      }
+    },
+    [fetchProgressData, message]
+  );
 
   const handleMarkNotificationRead = async (id?: number) => {
     try {
@@ -771,14 +957,14 @@ export default function PMSDashboard() {
         if (typeof window !== 'undefined') {
           sessionStorage.setItem('pms_session_active', 'true');
         }
-        confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
-        message.success(data.message || 'Đăng nhập thành công!');
-        const meRes = await fetch('/api/auth/me');
-        const meData = await meRes.json();
-        const activeUser = meData.user || data.user;
+        const activeUser = data.user;
         sessionRoleRef.current = activeUser?.role;
+        sessionEmployeeIdRef.current = activeUser?.employeeId;
         setSession(activeUser);
-        fetchData(activeUser?.role);
+        setLoggingIn(false);
+        message.success(data.message || 'Đăng nhập thành công!');
+        confetti({ particleCount: 70, spread: 65, origin: { y: 0.6 } });
+        void fetchData(activeUser?.role, { employeeId: activeUser?.employeeId });
       } else {
         message.error(data.error || 'Đăng nhập thất bại');
       }
@@ -797,7 +983,10 @@ export default function PMSDashboard() {
       }
       await fetch('/api/auth/logout', { method: 'POST' });
       sessionRoleRef.current = undefined;
+      sessionEmployeeIdRef.current = undefined;
       setSession(null);
+      setEmployeeViewTab('current');
+      setManagerViewTab('evaluations');
       setEmployees([]);
       setDepartments([]);
       setPositions([]);
@@ -955,8 +1144,9 @@ export default function PMSDashboard() {
 
         if (sessionData?.user) {
           sessionRoleRef.current = sessionData.user.role;
+          sessionEmployeeIdRef.current = sessionData.user.employeeId;
           setSession(sessionData.user);
-          fetchData(sessionData.user.role);
+          fetchData(sessionData.user.role, { employeeId: sessionData.user.employeeId });
         } else {
           setSession(null);
           if (typeof window !== 'undefined') {
@@ -1032,7 +1222,7 @@ export default function PMSDashboard() {
             ? `Đã kích hoạt lại tài khoản "${emp.fullName}"`
             : `Đã khóa mềm nhân sự "${emp.fullName}" (bảo toàn lịch sử đánh giá)`
         );
-        fetchData();
+        void refreshResource('employees', 'org_chart');
       } else {
         message.error(data.error || 'Không thể thay đổi trạng thái nhân sự');
       }
@@ -1058,7 +1248,7 @@ export default function PMSDashboard() {
       if (res.ok) {
         message.success(isEdit ? 'Cập nhật nhân viên thành công!' : 'Thêm mới nhân viên thành công!');
         setEmployeeModalOpen(false);
-        fetchData();
+        void refreshResource('employees', 'org_chart');
       } else {
         message.error(data.error || 'Thao tác không thành công');
       }
@@ -1073,7 +1263,7 @@ export default function PMSDashboard() {
       const data = await res.json();
       if (res.ok) {
         message.success('Đã xóa nhân sự!');
-        fetchData();
+        void refreshResource('employees', 'org_chart');
       } else {
         message.error(data.error || 'Lỗi khi xóa nhân sự');
       }
@@ -1113,7 +1303,7 @@ export default function PMSDashboard() {
       if (res.ok) {
         message.success(isEdit ? 'Cập nhật phòng ban thành công!' : 'Thêm mới phòng ban thành công!');
         setDeptModalOpen(false);
-        fetchData();
+        void refreshResource('departments', 'employees', 'org_chart');
       } else {
         message.error(data.error || 'Lỗi lưu phòng ban');
       }
@@ -1128,7 +1318,7 @@ export default function PMSDashboard() {
       const data = await res.json();
       if (res.ok) {
         message.success('Đã xóa phòng ban!');
-        fetchData();
+        void refreshResource('departments', 'org_chart');
       } else {
         message.error(data.error || 'Lỗi xóa phòng ban');
       }
@@ -1168,7 +1358,7 @@ export default function PMSDashboard() {
       if (res.ok) {
         message.success(isEdit ? 'Cập nhật chức vụ thành công!' : 'Thêm mới chức vụ thành công!');
         setPosModalOpen(false);
-        fetchData();
+        void refreshResource('positions', 'employees');
       } else {
         message.error(data.error || 'Lỗi lưu chức vụ');
       }
@@ -1183,7 +1373,7 @@ export default function PMSDashboard() {
       const data = await res.json();
       if (res.ok) {
         message.success('Đã xóa chức vụ!');
-        fetchData();
+        void refreshResource('positions');
       } else {
         message.error(data.error || 'Lỗi xóa chức vụ');
       }
@@ -1195,8 +1385,27 @@ export default function PMSDashboard() {
   // ==========================================
   // EXCEL IMPORT & EXPORT
   // ==========================================
-  const handleDownloadTemplate = () => {
-    window.open('/api/employees/template', '_blank');
+  const handleDownloadTemplate = async () => {
+    try {
+      const res = await fetch('/api/employees/export-template');
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        message.error(data.error || 'Không thể tải file mẫu Excel!');
+        return;
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'Mau_Nhap_Nhan_Su_PMS.xlsx';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      message.success('Đã tải xuống file mẫu Excel!');
+    } catch {
+      message.error('Lỗi kết nối khi tải file mẫu Excel');
+    }
   };
 
   const handleImportExcel = async () => {
@@ -1218,7 +1427,7 @@ export default function PMSDashboard() {
       if (res.ok) {
         setImportResult(data);
         message.success(`Đã import thành công ${data.successCount} nhân viên!`);
-        fetchData();
+        void refreshResource('employees', 'org_chart');
       } else {
         message.error(data.error || 'Import thất bại');
       }
@@ -1299,7 +1508,7 @@ export default function PMSDashboard() {
       if (res.ok) {
         message.success(isEdit ? 'Cập nhật tiêu chí thành công!' : 'Tạo mới tiêu chí thành công!');
         setCriterionModalOpen(false);
-        fetchData();
+        void refreshResource('criteria', 'templates');
       } else {
         message.error(data.error || 'Lỗi khi lưu tiêu chí');
       }
@@ -1316,7 +1525,7 @@ export default function PMSDashboard() {
       const data = await res.json();
       if (res.ok) {
         message.success('Đã xóa tiêu chí khỏi kho chuẩn!');
-        fetchData();
+        void refreshResource('criteria');
       } else {
         message.error(data.error || 'Lỗi xóa tiêu chí');
       }
@@ -1351,10 +1560,13 @@ export default function PMSDashboard() {
       setEditingTemplate(null);
       templateForm.resetFields();
       if (criteria.length > 0) {
-        // Pre-select first 4 criteria with equal weight
-        const initial = criteria.slice(0, 4).map((c, _, arr) => ({
+        // Pre-select first 4 criteria with exact sum = 100%
+        const picked = criteria.slice(0, 4);
+        const baseWeight = Math.floor(100 / picked.length);
+        const remainder = 100 - baseWeight * picked.length;
+        const initial = picked.map((c, idx) => ({
           criterionId: c.id,
-          weight: Math.round(100 / arr.length),
+          weight: idx === 0 ? baseWeight + remainder : baseWeight,
         }));
         setTemplateItemsDraft(initial);
       } else {
@@ -1448,7 +1660,7 @@ export default function PMSDashboard() {
       if (res.ok) {
         message.success(isEdit ? 'Cập nhật mẫu phiếu đánh giá thành công!' : 'Tạo mới mẫu phiếu đánh giá thành công!');
         setTemplateModalOpen(false);
-        fetchData();
+        void refreshResource('templates');
       } else {
         message.error(data.error || 'Lỗi khi lưu mẫu phiếu');
       }
@@ -1465,7 +1677,7 @@ export default function PMSDashboard() {
       const data = await res.json();
       if (res.ok) {
         message.success('Đã xóa mẫu phiếu đánh giá!');
-        fetchData();
+        void refreshResource('templates');
       } else {
         message.error(data.error || 'Lỗi xóa mẫu phiếu');
       }
@@ -1501,7 +1713,7 @@ export default function PMSDashboard() {
       if (res.ok) {
         message.success(data.message || 'Đã nhân bản mẫu phiếu thành công!');
         setCloneSourceTemplate(null);
-        fetchData();
+        void refreshResource('templates');
       } else {
         message.error(data.error || 'Lỗi nhân bản mẫu phiếu');
       }
@@ -1551,7 +1763,7 @@ export default function PMSDashboard() {
       if (res.ok) {
         message.success(data.message || 'Cập nhật thang điểm xếp loại thành công!');
         setGradingModalOpen(false);
-        fetchData();
+        void refreshResource('grading_scales');
       } else {
         message.error(data.error || 'Lỗi cập nhật thang điểm');
       }
@@ -1647,14 +1859,14 @@ export default function PMSDashboard() {
       end = `${year}-${endMonthStr}-${lastDay}`;
     } else if (presetKey === 'half_year') {
       const isSecondHalf = month > 6;
-      name = isSecondHalf ? `Kỳ đánh giá 6 Tháng Cuối Năm ${year}` : `Kỳ đánh giá 6 Tháng Đầu Năm ${year}`;
+      name = isSecondHalf ? `Kỳ đánh giá 6 tháng cuối năm ${year}` : `Kỳ đánh giá 6 tháng đầu năm ${year}`;
       start = isSecondHalf ? `${year}-07-01` : `${year}-01-01`;
       goalDeadline = isSecondHalf ? `${year}-07-20` : `${year}-01-20`;
       selfDeadline = isSecondHalf ? `${year}-12-15` : `${year}-06-15`;
       mgrDeadline = isSecondHalf ? `${year}-12-25` : `${year}-06-25`;
       end = isSecondHalf ? `${year}-12-31` : `${year}-06-30`;
     } else if (presetKey === 'full_year') {
-      name = `Kỳ đánh giá Tổng kết Năm ${year}`;
+      name = `Kỳ đánh giá tổng kết năm ${year}`;
       start = `${year}-01-01`;
       goalDeadline = `${year}-02-15`;
       selfDeadline = `${year}-12-20`;
@@ -1695,11 +1907,11 @@ export default function PMSDashboard() {
         return;
       }
       if (selfDeadline >= mgrDeadline) {
-        message.error('Hạn chót nhân viên tự đánh giá phải trước hạn chót Trưởng bộ phận duyệt!');
+        message.error('Hạn chót nhân viên tự đánh giá phải trước hạn chót trưởng bộ phận duyệt!');
         return;
       }
       if (mgrDeadline > end) {
-        message.error('Hạn chót Trưởng bộ phận duyệt phải trước hoặc bằng ngày kết thúc kỳ!');
+        message.error('Hạn chót trưởng bộ phận duyệt phải trước hoặc bằng ngày kết thúc kỳ!');
         return;
       }
 
@@ -1728,7 +1940,7 @@ export default function PMSDashboard() {
       if (res.ok) {
         message.success(isEdit ? 'Cập nhật kỳ đánh giá thành công!' : 'Tạo mới kỳ đánh giá thành công!');
         setPeriodModalOpen(false);
-        fetchData();
+        void refreshResource('periods');
         if (data.period?.id) {
           setSelectedPeriodId(data.period.id);
           fetchProgressData(data.period.id);
@@ -1772,7 +1984,7 @@ export default function PMSDashboard() {
             ),
           });
         }
-        fetchData();
+        void refreshResource('periods');
         fetchProgressData(periodId);
       } else {
         message.error(data.error || 'Lỗi phát hành phiếu đánh giá');
@@ -1784,22 +1996,59 @@ export default function PMSDashboard() {
     }
   };
 
-  const handleTogglePeriodStatus = async (period: AppraisalPeriod) => {
+  const [downloadingBackupId, setDownloadingBackupId] = useState<number | null>(null);
+
+  const handleDownloadPeriodBackup = async (periodId: number) => {
+    setDownloadingBackupId(periodId);
     try {
-      const newStatus = period.status === 'CLOSED' ? 'OPEN' : 'CLOSED';
+      const res = await fetch(`/api/periods/${periodId}/backup`);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        message.error(errData.error || 'Lỗi xuất bản sao lưu dữ liệu');
+        return;
+      }
+      const checksum = res.headers.get('X-Backup-Checksum-Sha256') || '';
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const match = /filename="([^"]+)"/.exec(disposition);
+      const fileName = match?.[1] || `PMS_Backup_Ky_${periodId}.json`;
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+
+      message.success(
+        checksum
+          ? `Đã tải bản sao lưu "${fileName}" (SHA-256: ${checksum.slice(0, 12)}...)`
+          : `Đã tải bản sao lưu "${fileName}"`
+      );
+    } catch {
+      message.error('Lỗi kết nối khi sao lưu dữ liệu');
+    } finally {
+      setDownloadingBackupId(null);
+    }
+  };
+
+  const handleTogglePeriodStatus = async (period: AppraisalPeriod) => {
+    if (period.status === 'CLOSED') {
+      message.warning('Kỳ đánh giá đã khóa chỉ đọc (Read-only), không thể mở lại!');
+      return;
+    }
+    try {
       const res = await fetch(`/api/periods/${period.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus }),
+        body: JSON.stringify({ status: 'CLOSED' }),
       });
       const data = await res.json();
       if (res.ok) {
-        message.success(
-          newStatus === 'CLOSED'
-            ? 'Đã đóng và khóa sổ kỳ đánh giá thành công!'
-            : 'Đã mở lại kỳ đánh giá thành công!'
-        );
-        fetchData();
+        message.success('Đã đóng và khóa chỉ đọc (Read-only) kỳ đánh giá thành công!');
+        void refreshResource('periods');
         fetchProgressData(period.id);
       } else {
         message.error(data.error || 'Lỗi cập nhật trạng thái kỳ');
@@ -1815,7 +2064,7 @@ export default function PMSDashboard() {
       const data = await res.json();
       if (res.ok) {
         message.success('Đã xóa kỳ đánh giá thành công!');
-        fetchData();
+        void refreshResource('periods');
       } else {
         message.error(data.error || 'Lỗi xóa kỳ đánh giá');
       }
@@ -1915,8 +2164,8 @@ export default function PMSDashboard() {
     if (active) return active;
     const anyOpen = periods.find((p) => p.status === 'OPEN');
     if (anyOpen) return anyOpen;
-    return periods[0] || null;
-  }, [periods, selectedPeriodId]);
+    return periods[0] || (myEvaluation?.form?.period as AppraisalPeriod | undefined) || null;
+  }, [periods, selectedPeriodId, myEvaluation?.form?.period]);
 
   const activePeriodShortName = useMemo(() => {
     if (!currentActivePeriod) return 'Quý 4 / 2026';
@@ -2298,7 +2547,7 @@ export default function PMSDashboard() {
           <Tooltip title="Xóa tiêu chí">
             <Popconfirm
               title="Xóa tiêu chí này?"
-              description="Không thể xóa tiêu chí đang được sử dụng trong các Mẫu phiếu đánh giá."
+              description="Không thể xóa tiêu chí đang được sử dụng trong các mẫu phiếu đánh giá."
               onConfirm={() => handleDeleteCriterion(record.id)}
               okText="Xóa"
               cancelText="Hủy"
@@ -2336,7 +2585,7 @@ export default function PMSDashboard() {
             </div>
             <div>
               <div className="font-extrabold text-slate-900 text-base tracking-tight">PMS ENTERPRISE</div>
-              <div className="text-xs text-slate-500 font-medium">Hệ thống đánh giá & xếp loại hiệu suất nhân sự</div>
+              <div className="text-xs text-slate-500 font-medium">Hệ thống đánh giá & Xếp loại hiệu suất nhân sự</div>
             </div>
           </div>
 
@@ -2373,7 +2622,7 @@ export default function PMSDashboard() {
               <div className="gsap-float-card-2 p-5 rounded-3xl bg-white/85 border border-white/90 backdrop-blur-xl shadow-xl shadow-indigo-500/8 hover:shadow-indigo-500/15 transition-all">
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center gap-2 text-xs font-bold text-slate-500">
-                    <ShieldCheck className="w-4 h-4 text-indigo-600" /> Xác thực & phân quyền
+                    <ShieldCheck className="w-4 h-4 text-indigo-600" /> Xác thực & Phân quyền
                   </div>
                   <span className="w-2 h-2 rounded-full bg-indigo-500 animate-ping" />
                 </div>
@@ -2452,7 +2701,7 @@ export default function PMSDashboard() {
               </Button>
             </Form>
 
-            <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
+            <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
               <span className="flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                 Hệ thống bảo mật xác thực chuẩn hóa
@@ -2492,7 +2741,7 @@ export default function PMSDashboard() {
                 </span>
               </div>
               <div className="text-xs text-slate-500 font-medium">
-                Hệ thống đánh giá & quản trị hiệu suất toàn diện
+                Hệ thống quản lý đánh giá xếp loại nhân viên
               </div>
             </div>
           </div>
@@ -2564,7 +2813,7 @@ export default function PMSDashboard() {
                 {session.role === 'HR' && (
                   <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/70">
                     <ShieldCheck className="w-3 h-3 text-indigo-600" />
-                    Hội đồng nhân sự & đánh giá
+                    Hội đồng nhân sự & Đánh giá
                   </span>
                 )}
                 {session.role === 'MANAGER' && (
@@ -2631,6 +2880,48 @@ export default function PMSDashboard() {
             transition={{ duration: 0.3 }}
             className="space-y-6"
           >
+            {/* Sub-tab Switcher for Employee Workspace (Current vs History & Appeals) */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 rounded-2xl w-fit">
+                {[
+                  { key: 'current', label: 'Hồ sơ & Đánh giá kỳ hiện tại', icon: FileSpreadsheet },
+                  { key: 'history', label: 'Lịch sử đánh giá & Khiếu nại', icon: HistoryIcon },
+                ].map((tab) => {
+                  const active = employeeViewTab === tab.key;
+                  const IconComp = tab.icon;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setEmployeeViewTab(tab.key as 'current' | 'history')}
+                      className={`px-4 py-2 rounded-xl text-[13px] font-bold flex items-center gap-2 transition-all cursor-pointer ${
+                        active ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <IconComp className="w-4 h-4" />
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {myEvaluation?.form?.status === 'COMPLETED' && !myEvaluation.form.confirmedAt && (
+                <Tag color="gold" className="m-0 font-bold rounded-full px-3 py-1 text-xs">
+                  Đã có kết quả chính thức — Vui lòng kiểm tra đối chiếu & Xác nhận
+                </Tag>
+              )}
+            </div>
+
+            {employeeViewTab === 'history' ? (
+              <EvaluationHistoryPanel
+                refreshTrigger={historyRefreshTrigger}
+                onFormChanged={async () => {
+                  await refreshMyEvaluationOnly(true);
+                  setHistoryRefreshTrigger((n) => n + 1);
+                }}
+              />
+            ) : (
+              <>
             <div className="glass-card p-6 rounded-2xl relative overflow-hidden">
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-3">
@@ -2639,7 +2930,7 @@ export default function PMSDashboard() {
                   </div>
                   <div>
                     <h2 className="text-lg font-bold text-slate-900 leading-tight">
-                      Hồ sơ cá nhân & định tuyến phê duyệt của tôi
+                      Hồ sơ cá nhân & Định tuyến phê duyệt của tôi
                     </h2>
                     <p className="text-xs text-slate-500">
                       Căn cứ phân cấp để hệ thống tự động chuyển phiếu đăng ký KPI và chấm điểm cuối kỳ.
@@ -2719,10 +3010,12 @@ export default function PMSDashboard() {
                           : 'bg-amber-100 text-amber-800 border border-amber-300'
                       }`}
                     >
-                      {myEvaluation.form.status === 'MANAGER_REVIEWED'
+                      {myEvaluation.form.status === 'COMPLETED'
+                        ? '✅ Hội đồng đã chốt kết quả chính thức'
+                        : myEvaluation.form.status === 'MANAGER_REVIEWED'
                         ? '✅ Trưởng phòng đã chấm điểm'
                         : myEvaluation.form.status === 'SELF_SUBMITTED'
-                        ? '⏳ Đã tự chấm (Đang chờ Quản lý duyệt)'
+                        ? '⏳ Đã tự chấm (đang chờ quản lý duyệt)'
                         : myEvaluation.form.status === 'DRAFT'
                         ? '📝 Đang soạn nháp'
                         : '⚠️ Chưa nộp tự đánh giá'}
@@ -2730,6 +3023,14 @@ export default function PMSDashboard() {
                   ) : (
                     <Tag color="default">Chưa phát hành phiếu</Tag>
                   )}
+                  <Button
+                    size="small"
+                    icon={<HistoryIcon className="w-3.5 h-3.5" />}
+                    onClick={() => setEmployeeViewTab('history')}
+                    className="rounded-xl text-xs font-semibold border-indigo-200 text-indigo-700 bg-indigo-50/70"
+                  >
+                    Tra cứu lịch sử
+                  </Button>
                 </div>
               </div>
 
@@ -2750,7 +3051,7 @@ export default function PMSDashboard() {
                     }`}
                   >
                     <span className="block mb-0.5 font-bold">
-                      Hạn chót Nhân viên tự đánh giá:
+                      Hạn chót nhân viên tự đánh giá:
                     </span>
                     <span className="tabular-nums font-black text-sm">
                       {new Date(myEvaluation.form.period.selfReviewDeadline).toLocaleDateString('vi-VN')}
@@ -2763,7 +3064,7 @@ export default function PMSDashboard() {
                   </div>
 
                   <div className="p-3 bg-white/80 rounded-xl border border-slate-200">
-                    <span className="text-slate-500 block mb-0.5">Hạn chót Trưởng phòng duyệt:</span>
+                    <span className="text-slate-500 block mb-0.5">Hạn chót trưởng phòng duyệt:</span>
                     <span className="tabular-nums font-semibold text-slate-800 text-[13px]">
                       {new Date(myEvaluation.form.period.managerReviewDeadline).toLocaleDateString('vi-VN')}
                     </span>
@@ -2784,17 +3085,28 @@ export default function PMSDashboard() {
 
             <EmployeeGoalPanel
               hasManager={Boolean(session.manager)}
-              onGoalsChanged={() => fetchData('EMPLOYEE')}
+              onGoalsChanged={() => refreshMyEvaluationOnly(false)}
             />
 
             {myEvaluation?.form && (
               <SelfEvaluationPanel
-                key={`${myEvaluation.form.id}-${myEvaluation.form.status}`}
+                key={`${myEvaluation.form.id}-${myEvaluation.form.status}-${myEvaluation.form.confirmedAt || ''}-${myEvaluation.form.feedbacks?.length || 0}`}
                 form={myEvaluation.form}
                 gradingScales={myEvaluation.gradingScales || gradingScales}
                 isSelfReviewLocked={myEvaluation.isSelfReviewLocked}
                 isPastSelfDeadline={myEvaluation.isPastSelfDeadline}
-                onRefresh={() => fetchData('EMPLOYEE')}
+                onRefresh={async () => {
+                  await refreshMyEvaluationOnly(true);
+                  setHistoryRefreshTrigger((n) => n + 1);
+                }}
+                onFormUpdated={(updatedForm) => {
+                  setMyEvaluation((prev) =>
+                    prev
+                      ? { ...prev, form: updatedForm }
+                      : { form: updatedForm, gradingScales, message: '' }
+                  );
+                  setHistoryRefreshTrigger((n) => n + 1);
+                }}
               />
             )}
 
@@ -2829,7 +3141,7 @@ export default function PMSDashboard() {
                         Chưa gán người quản lý trực tiếp
                       </div>
                       <div className="text-xs text-slate-500 mt-0.5">
-                        Vui lòng liên hệ Hội đồng nhân sự để cập nhật managerId.
+                        Vui lòng liên hệ hội đồng nhân sự để cập nhật người quản lý trực tiếp.
                       </div>
                     </div>
                     <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
@@ -2842,7 +3154,7 @@ export default function PMSDashboard() {
               <motion.div whileHover={{ y: -2 }} className="glass-card p-6 rounded-2xl border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/40">
                 <div className="flex items-center gap-2 text-indigo-700 font-bold text-sm mb-3">
                   <BookOpen className="w-4 h-4 text-indigo-600" />
-                  Kho tiêu chí Rubric & thang điểm
+                  Kho tiêu chí Rubric & Thang điểm
                 </div>
                 <p className="text-xs text-slate-600 mb-4 leading-relaxed">
                   Tìm hiểu thang đo hành vi 5 mức độ và mẫu phiếu đánh giá áp dụng cho chức danh của bạn để chủ động nâng cao hiệu suất:
@@ -2851,7 +3163,7 @@ export default function PMSDashboard() {
                   icon={<Search className="w-4 h-4" />}
                   type="primary"
                   className="rounded-xl bg-indigo-600 font-semibold"
-                  onClick={() => setRubricLookupOpen(true)}
+                  onClick={handleOpenRubricLookup}
                 >
                   Tra cứu tiêu chí Rubric chuẩn
                 </Button>
@@ -2860,7 +3172,7 @@ export default function PMSDashboard() {
               <motion.div whileHover={{ y: -2 }} className="glass-card p-6 rounded-2xl">
                 <div className="flex items-center gap-2 text-slate-800 font-bold text-sm mb-3">
                   <Lock className="w-4 h-4 text-blue-500" />
-                  Bảo mật & mật khẩu cá nhân
+                  Bảo mật & Mật khẩu cá nhân
                 </div>
                 <p className="text-xs text-slate-600 mb-4 leading-relaxed">
                   Tài khoản đăng nhập được bảo mật bằng mã định danh JWT. Bạn có thể tự đổi mật khẩu mới để đảm bảo an toàn cho hồ sơ đánh giá.
@@ -2875,6 +3187,8 @@ export default function PMSDashboard() {
                 </Button>
               </motion.div>
             </div>
+              </>
+            )}
           </motion.div>
         )}
 
@@ -2929,12 +3243,12 @@ export default function PMSDashboard() {
 
               <div className="glass-card p-5 rounded-2xl flex items-center justify-between">
                 <div>
-                  <div className="text-xs font-semibold text-slate-500 mb-1">Tra cứu Rubric & thang điểm</div>
+                  <div className="text-xs font-semibold text-slate-500 mb-1">Tra cứu Rubric & Thang điểm</div>
                   <Button
                     size="small"
                     type="primary"
                     icon={<Search className="w-3.5 h-3.5" />}
-                    onClick={() => setRubricLookupOpen(true)}
+                    onClick={handleOpenRubricLookup}
                     className="rounded-lg bg-indigo-600 mt-1 text-xs"
                   >
                     Xem thư viện
@@ -2952,9 +3266,11 @@ export default function PMSDashboard() {
                   { key: 'evaluations', label: 'Chấm điểm & Đãi ngộ đội ngũ', icon: ClipboardCheck },
                   { key: 'goals', label: 'Phê duyệt KPI đầu kỳ', icon: Target },
                   { key: 'subordinates', label: 'Nhân sự trực thuộc', icon: Users },
-                  ...(myEvaluation?.form
-                    ? [{ key: 'self_eval', label: 'Mục tiêu & Tự đánh giá của tôi', icon: FileSpreadsheet }]
-                    : []),
+                  {
+                    key: 'self_eval',
+                    label: myEvaluation?.form ? 'Tự đánh giá & Lịch sử cá nhân' : 'Lịch sử đánh giá cá nhân',
+                    icon: FileSpreadsheet,
+                  },
                 ].map((tab) => {
                   const active = managerViewTab === tab.key;
                   const IconComp = tab.icon;
@@ -3004,19 +3320,41 @@ export default function PMSDashboard() {
               />
             )}
 
-            {managerViewTab === 'self_eval' && myEvaluation?.form && (
+            {managerViewTab === 'self_eval' && (
               <div className="space-y-6">
-                <EmployeeGoalPanel
-                  hasManager={Boolean(session.manager)}
-                  onGoalsChanged={() => fetchData('MANAGER')}
-                />
-                <SelfEvaluationPanel
-                  key={`${myEvaluation.form.id}-${myEvaluation.form.status}`}
-                  form={myEvaluation.form}
-                  gradingScales={myEvaluation.gradingScales || gradingScales}
-                  isSelfReviewLocked={myEvaluation.isSelfReviewLocked}
-                  isPastSelfDeadline={myEvaluation.isPastSelfDeadline}
-                  onRefresh={() => fetchData('MANAGER')}
+                {myEvaluation?.form && (
+                  <>
+                    <EmployeeGoalPanel
+                      hasManager={Boolean(session.manager)}
+                      onGoalsChanged={() => refreshMyEvaluationOnly(false)}
+                    />
+                    <SelfEvaluationPanel
+                      key={`${myEvaluation.form.id}-${myEvaluation.form.status}-${myEvaluation.form.confirmedAt || ''}-${myEvaluation.form.feedbacks?.length || 0}`}
+                      form={myEvaluation.form}
+                      gradingScales={myEvaluation.gradingScales || gradingScales}
+                      isSelfReviewLocked={myEvaluation.isSelfReviewLocked}
+                      isPastSelfDeadline={myEvaluation.isPastSelfDeadline}
+                      onRefresh={async () => {
+                        await refreshMyEvaluationOnly(true);
+                        setHistoryRefreshTrigger((n) => n + 1);
+                      }}
+                      onFormUpdated={(updatedForm) => {
+                        setMyEvaluation((prev) =>
+                          prev
+                            ? { ...prev, form: updatedForm }
+                            : { form: updatedForm, gradingScales, message: '' }
+                        );
+                        setHistoryRefreshTrigger((n) => n + 1);
+                      }}
+                    />
+                  </>
+                )}
+                <EvaluationHistoryPanel
+                  refreshTrigger={historyRefreshTrigger}
+                  onFormChanged={async () => {
+                    await refreshMyEvaluationOnly(true);
+                    setHistoryRefreshTrigger((n) => n + 1);
+                  }}
                 />
               </div>
             )}
@@ -3227,6 +3565,7 @@ export default function PMSDashboard() {
                 { key: 'periods', label: 'Kỳ đánh giá & Đợt chấm', icon: Calendar, count: periods.length },
                 { key: 'progress_dashboard', label: 'Giám sát tiến độ nộp bài', icon: BarChart3, count: null },
                 { key: 'council_review', label: 'Hội đồng chốt kết quả', icon: ShieldCheck, count: null },
+                { key: 'audit_backup', label: 'Nhật ký kiểm toán & Sao lưu', icon: HistoryIcon, count: null },
                 { key: 'org_chart', label: 'Sơ đồ phân cấp', icon: GitFork, count: null },
               ].map((tab) => {
                 const active = activeTab === tab.key;
@@ -3276,92 +3615,94 @@ export default function PMSDashboard() {
                   transition={{ duration: 0.2 }}
                   className="glass-card p-6 rounded-2xl space-y-4"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white/70 p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
-                    <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+                  <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 bg-white/70 p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
+                    <div className="w-full lg:w-auto lg:flex-1 lg:min-w-[165px]">
                       <Input
-                        placeholder="Tìm mã NV, tên, email, SĐT..."
+                        size="middle"
+                        placeholder="Tìm mã NV, tên, email"
                         prefix={<Search className="w-4 h-4 text-slate-500 mr-1" />}
                         value={searchText}
                         onChange={(e) => setSearchText(e.target.value)}
                         allowClear
-                        className="w-52 h-10 rounded-xl"
+                        className="rounded-lg w-full"
                       />
-
-                      <Select
-                        value={selectedDept}
-                        onChange={setSelectedDept}
-                        className="w-44 h-10"
-                        options={[
-                          { value: 'all', label: 'Tất cả phòng ban' },
-                          ...departments.map((d) => ({
-                            value: String(d.id),
-                            label: `${d.name} (${d.code})`,
-                          })),
-                        ]}
-                      />
-
-                      <Select
-                        value={selectedPos}
-                        onChange={setSelectedPos}
-                        className="w-44 h-10"
-                        options={[
-                          { value: 'all', label: 'Tất cả chức danh' },
-                          ...positions.map((p) => ({
-                            value: String(p.id),
-                            label: p.name,
-                          })),
-                        ]}
-                      />
-
-                      <Select
-                        value={employeeStatusFilter}
-                        onChange={setEmployeeStatusFilter}
-                        className="w-36 h-10"
-                        options={[
-                          { value: 'all', label: 'Mọi trạng thái' },
-                          { value: 'active', label: 'Đang hoạt động' },
-                          { value: 'inactive', label: 'Ngừng hoạt động' },
-                        ]}
-                      />
-
-                      <Button
-                        icon={<RotateCcw className="w-4 h-4" />}
-                        onClick={fetchData}
-                        loading={loading}
-                        className="h-10 rounded-xl"
-                      >
-                        Làm mới
-                      </Button>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <Button
-                        icon={<FileSpreadsheet className="w-4 h-4 text-emerald-600" />}
-                        onClick={handleDownloadTemplate}
-                        className="h-10 rounded-xl font-medium"
-                      >
-                        Mẫu Excel
-                      </Button>
-                      <Button
-                        icon={<UploadCloud className="w-4 h-4 text-indigo-600" />}
-                        onClick={() => {
-                          setImportResult(null);
-                          setFileList([]);
-                          setImportModalOpen(true);
-                        }}
-                        className="h-10 rounded-xl font-medium"
-                      >
-                        Import Excel
-                      </Button>
-                      <Button
-                        type="primary"
-                        icon={<UserPlus className="w-4 h-4" />}
-                        onClick={() => handleOpenEmployeeModal()}
-                        className="h-10 rounded-xl font-semibold bg-blue-600 shadow-md shadow-blue-500/20"
-                      >
-                        Thêm nhân viên
-                      </Button>
-                    </div>
+                    <Select
+                      size="middle"
+                      value={selectedDept}
+                      onChange={setSelectedDept}
+                      style={{ width: 178 }}
+                      className="shrink-0"
+                      options={[
+                        { value: 'all', label: 'Tất cả phòng ban' },
+                        ...departments.map((d) => ({
+                          value: String(d.id),
+                          label: `${d.name} (${d.code})`,
+                        })),
+                      ]}
+                    />
+
+                    <Select
+                      size="middle"
+                      value={selectedPos}
+                      onChange={setSelectedPos}
+                      style={{ width: 180 }}
+                      className="shrink-0"
+                      options={[
+                        { value: 'all', label: 'Tất cả chức danh' },
+                        ...positions.map((p) => ({
+                          value: String(p.id),
+                          label: p.name,
+                        })),
+                      ]}
+                    />
+
+                    <Select
+                      size="middle"
+                      value={employeeStatusFilter}
+                      onChange={setEmployeeStatusFilter}
+                      style={{ width: 156 }}
+                      className="shrink-0"
+                      options={[
+                        { value: 'all', label: 'Mọi trạng thái' },
+                        { value: 'active', label: 'Đang hoạt động' },
+                        { value: 'inactive', label: 'Ngừng hoạt động' },
+                      ]}
+                    />
+
+                    <Button
+                      size="middle"
+                      icon={<RotateCcw className="w-4 h-4" />}
+                      onClick={fetchData}
+                      loading={loading}
+                      className="rounded-lg shrink-0"
+                    >
+                      Làm mới
+                    </Button>
+
+                    <Button
+                      size="middle"
+                      icon={<UploadCloud className="w-4 h-4 text-indigo-600" />}
+                      onClick={() => {
+                        setImportResult(null);
+                        setFileList([]);
+                        setImportModalOpen(true);
+                      }}
+                      className="rounded-lg font-medium shrink-0"
+                    >
+                      Import Excel
+                    </Button>
+
+                    <Button
+                      size="middle"
+                      type="primary"
+                      icon={<UserPlus className="w-4 h-4" />}
+                      onClick={() => handleOpenEmployeeModal()}
+                      className="rounded-lg font-semibold bg-blue-600 shadow-sm shadow-blue-500/20 shrink-0"
+                    >
+                      Thêm nhân viên
+                    </Button>
                   </div>
 
                   <Table
@@ -3394,7 +3735,7 @@ export default function PMSDashboard() {
                     <div>
                       <h3 className="text-base font-bold text-slate-800">Danh mục 14 phòng ban doanh nghiệp</h3>
                       <p className="text-xs text-slate-500">
-                        Cơ cấu tổ chức định nghĩa các đơn vị và Trưởng đơn vị phụ trách trực tiếp.
+                        Cơ cấu tổ chức định nghĩa các đơn vị và trưởng đơn vị phụ trách trực tiếp.
                       </p>
                     </div>
                     <Button
@@ -3917,7 +4258,7 @@ export default function PMSDashboard() {
                         Bảng quy đổi điểm số tổng kết ra thứ hạng xếp loại (GradingScales)
                       </h3>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Quy chuẩn 4 bậc xếp loại: Hạng A (90-100), Hạng B (75-89), Hạng C (50-74), Hạng D (&lt;50).
+                        Quy chuẩn 4 bậc xếp loại: hạng A (90-100), hạng B (75-89), hạng C (50-74), hạng D (&lt;50).
                       </p>
                     </div>
                   </div>
@@ -4110,6 +4451,13 @@ export default function PMSDashboard() {
                     </div>
                     <div className="flex items-center gap-2">
                       <Button
+                        icon={<BookOpenCheck className="w-4 h-4 text-indigo-600" />}
+                        onClick={() => setHrCatalogModalOpen(true)}
+                        className="h-10 rounded-xl font-semibold border-indigo-300 text-indigo-700 bg-indigo-50/80 hover:bg-indigo-100"
+                      >
+                        Bảng KPI có sẵn
+                      </Button>
+                      <Button
                         type="primary"
                         icon={<Plus className="w-4 h-4" />}
                         onClick={() => handleOpenPeriodModal()}
@@ -4248,7 +4596,7 @@ export default function PMSDashboard() {
                               </span>
                               <div className="text-xs text-slate-500">
                                 {record.isPastSelfDeadline
-                                  ? '🔒 Đã tự động khóa quyền nộp của Nhân viên'
+                                  ? '🔒 Đã tự động khóa quyền nộp của nhân viên'
                                   : '🔓 Nhân viên đang được phép tự đánh giá'}
                               </div>
                             </div>
@@ -4275,98 +4623,130 @@ export default function PMSDashboard() {
                         title: 'Thao tác nghiệp vụ',
                         key: 'action',
                         align: 'center',
-                        render: (_: unknown, record: AppraisalPeriod) => (
-                          <div className="flex flex-wrap items-center justify-center gap-1.5">
-                            <Popconfirm
-                              title="Phát hành phiếu đánh giá tự động?"
-                              description="Hệ thống sẽ quét toàn bộ nhân sự đang hoạt động và khởi tạo phiếu đánh giá trống theo đúng mẫu chức danh."
-                              okText="Phát hành ngay"
-                              cancelText="Hủy"
-                              onConfirm={() => handlePublishForms(record.id)}
-                            >
-                              <Tooltip title="Phát hành phiếu đánh giá tự động cho toàn công ty">
+                        render: (_: unknown, record: AppraisalPeriod) => {
+                          if (record.status === 'CLOSED') {
+                            return (
+                              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                                <Tag
+                                  color="success"
+                                  icon={<Lock className="w-3 h-3 inline mr-1" />}
+                                  className="!m-0 !font-semibold !inline-flex !items-center"
+                                >
+                                  Đã khóa chỉ đọc
+                                </Tag>
+                                <Tooltip title="Xem Dashboard giám sát tiến độ nộp bài (chỉ đọc)">
+                                  <Button
+                                    size="small"
+                                    icon={<BarChart3 className="w-3.5 h-3.5 text-blue-600" />}
+                                    className="rounded-lg text-xs"
+                                    onClick={() => {
+                                      setSelectedPeriodId(record.id);
+                                      fetchProgressData(record.id);
+                                      setActiveTab('progress_dashboard');
+                                    }}
+                                  >
+                                    Tiến độ
+                                  </Button>
+                                </Tooltip>
+                                <Tooltip title="Tải bản sao lưu toàn bộ dữ liệu kỳ (.json + SHA-256)">
+                                  <Button
+                                    size="small"
+                                    type="primary"
+                                    loading={downloadingBackupId === record.id}
+                                    icon={<DatabaseBackup className="w-3.5 h-3.5" />}
+                                    className="rounded-lg text-xs font-semibold"
+                                    onClick={() => void handleDownloadPeriodBackup(record.id)}
+                                  >
+                                    Sao lưu (.json)
+                                  </Button>
+                                </Tooltip>
+                              </div>
+                            );
+                          }
+
+                          return (
+                            <div className="flex flex-wrap items-center justify-center gap-1.5">
+                              <Popconfirm
+                                title="Phát hành phiếu đánh giá tự động?"
+                                description="Hệ thống sẽ quét toàn bộ nhân sự đang hoạt động và khởi tạo phiếu đánh giá trống theo đúng mẫu chức danh."
+                                okText="Phát hành ngay"
+                                cancelText="Hủy"
+                                onConfirm={() => handlePublishForms(record.id)}
+                              >
+                                <Tooltip title="Phát hành phiếu đánh giá tự động cho toàn công ty">
+                                  <Button
+                                    size="small"
+                                    type="primary"
+                                    loading={publishingForms}
+                                    icon={<Play className="w-3.5 h-3.5" />}
+                                    className="rounded-lg bg-emerald-600 text-xs font-semibold"
+                                  >
+                                    Phát hành phiếu
+                                  </Button>
+                                </Tooltip>
+                              </Popconfirm>
+
+                              <Tooltip title="Xem Dashboard giám sát tiến độ nộp bài của kỳ này">
                                 <Button
                                   size="small"
-                                  type="primary"
-                                  loading={publishingForms}
-                                  icon={<Play className="w-3.5 h-3.5" />}
-                                  className="rounded-lg bg-emerald-600 text-xs font-semibold"
+                                  icon={<BarChart3 className="w-3.5 h-3.5 text-blue-600" />}
+                                  className="rounded-lg text-xs"
+                                  onClick={() => {
+                                    setSelectedPeriodId(record.id);
+                                    fetchProgressData(record.id);
+                                    setActiveTab('progress_dashboard');
+                                  }}
                                 >
-                                  Phát hành phiếu
+                                  Tiến độ
                                 </Button>
                               </Tooltip>
-                            </Popconfirm>
 
-                            <Tooltip title="Xem Dashboard giám sát tiến độ nộp bài của kỳ này">
-                              <Button
-                                size="small"
-                                icon={<BarChart3 className="w-3.5 h-3.5 text-blue-600" />}
-                                className="rounded-lg text-xs"
-                                onClick={() => {
-                                  setSelectedPeriodId(record.id);
-                                  fetchProgressData(record.id);
-                                  setActiveTab('progress_dashboard');
-                                }}
+                              <Tooltip title="Chỉnh sửa hoặc gia hạn timeline mốc thời gian">
+                                <Button
+                                  size="small"
+                                  icon={<Edit3 className="w-3.5 h-3.5 text-indigo-600" />}
+                                  className="rounded-lg"
+                                  onClick={() => handleOpenPeriodModal(record)}
+                                />
+                              </Tooltip>
+
+                              <Popconfirm
+                                title="Đóng & Khóa chỉ đọc kỳ đánh giá?"
+                                description="Sau khi đóng kỳ, toàn bộ dữ liệu (mục tiêu KPI, điểm số, minh chứng, bình luận) sẽ khóa chỉ đọc (Read-only) vĩnh viễn để bảo toàn lịch sử."
+                                okText="Xác nhận khóa"
+                                cancelText="Hủy"
+                                onConfirm={() => handleTogglePeriodStatus(record)}
                               >
-                                Tiến độ
-                              </Button>
-                            </Tooltip>
+                                <Tooltip title="Đóng kỳ & Khóa chỉ đọc (Read-only)">
+                                  <Button
+                                    size="small"
+                                    icon={<Lock className="w-3.5 h-3.5 text-amber-600" />}
+                                    className="rounded-lg"
+                                  />
+                                </Tooltip>
+                              </Popconfirm>
 
-                            <Tooltip title="Chỉnh sửa hoặc gia hạn timeline mốc thời gian">
-                              <Button
-                                size="small"
-                                icon={<Edit3 className="w-3.5 h-3.5 text-indigo-600" />}
-                                className="rounded-lg"
-                                onClick={() => handleOpenPeriodModal(record)}
-                              />
-                            </Tooltip>
-
-                            <Popconfirm
-                              title={record.status === 'CLOSED' ? 'Mở lại kỳ đánh giá?' : 'Đóng và khóa sổ kỳ đánh giá?'}
-                              description={
-                                record.status === 'CLOSED'
-                                  ? 'Kỳ đánh giá sẽ chuyển lại trạng thái hoạt động.'
-                                  : 'Toàn bộ phiếu đánh giá sẽ bị khóa, không ai được phép sửa đổi.'
-                              }
-                              okText="Xác nhận"
-                              cancelText="Hủy"
-                              onConfirm={() => handleTogglePeriodStatus(record)}
-                            >
-                              <Tooltip title={record.status === 'CLOSED' ? 'Mở lại kỳ' : 'Đóng / Khóa sổ kỳ'}>
-                                <Button
-                                  size="small"
-                                  icon={
-                                    record.status === 'CLOSED' ? (
-                                      <Unlock className="w-3.5 h-3.5 text-emerald-600" />
-                                    ) : (
-                                      <Lock className="w-3.5 h-3.5 text-amber-600" />
-                                    )
-                                  }
-                                  className="rounded-lg"
-                                />
-                              </Tooltip>
-                            </Popconfirm>
-
-                            <Popconfirm
-                              title="Xóa kỳ đánh giá này?"
-                              description="Chỉ có thể xóa kỳ đánh giá khi chưa có nhân viên nào bắt đầu nộp bài."
-                              okText="Xóa kỳ"
-                              cancelText="Hủy"
-                              okButtonProps={{ danger: true }}
-                              onConfirm={() => handleDeletePeriod(record.id)}
-                            >
-                              <Tooltip title="Xóa kỳ đánh giá">
-                                <Button
-                                  size="small"
-                                  type="text"
-                                  danger
-                                  icon={<Trash2 className="w-3.5 h-3.5" />}
-                                  className="rounded-lg"
-                                />
-                              </Tooltip>
-                            </Popconfirm>
-                          </div>
-                        ),
+                              <Popconfirm
+                                title="Xóa kỳ đánh giá này?"
+                                description="Chỉ có thể xóa kỳ đánh giá khi chưa có nhân viên nào bắt đầu nộp bài."
+                                okText="Xóa kỳ"
+                                cancelText="Hủy"
+                                okButtonProps={{ danger: true }}
+                                onConfirm={() => handleDeletePeriod(record.id)}
+                              >
+                                <Tooltip title="Xóa kỳ đánh giá">
+                                  <Button
+                                    size="small"
+                                    type="text"
+                                    danger
+                                    icon={<Trash2 className="w-3.5 h-3.5" />}
+                                    className="rounded-lg"
+                                  />
+                                </Tooltip>
+                              </Popconfirm>
+                            </div>
+                          );
+                        },
                       },
                     ]}
                   />
@@ -4408,7 +4788,8 @@ export default function PMSDashboard() {
                             setSelectedPeriodId(val);
                             fetchProgressData(val);
                           }}
-                          className="w-64 h-10 rounded-xl text-xs font-medium"
+                          popupMatchSelectWidth={false}
+                          className="w-72 h-10 rounded-xl text-xs font-medium"
                           options={periods.map((p) => ({
                             value: p.id,
                             label: `${p.name} (${p.status})`,
@@ -4425,22 +4806,24 @@ export default function PMSDashboard() {
                           >
                             Làm mới
                           </Button>
-                          <Popconfirm
-                            title="Gửi đôn đốc toàn bộ nhân sự chưa nộp?"
-                            description="Hệ thống sẽ phát thông báo nhắc nhở tới tất cả nhân sự đang ở trạng thái 'Chưa làm' hoặc 'Đang soạn nháp'."
-                            okText="Gửi ngay"
-                            cancelText="Hủy"
-                            onConfirm={() => handleRemind(selectedPeriodId)}
-                          >
-                            <Button
-                              type="primary"
-                              loading={remindingDeptId === 'all'}
-                              icon={<Bell className="w-4 h-4" />}
-                              className="h-10 rounded-xl font-semibold bg-gradient-to-r from-amber-500 to-orange-500 shadow-md shadow-amber-500/20"
+                          {progressData?.period?.status !== 'CLOSED' && (
+                            <Popconfirm
+                              title="Gửi đôn đốc toàn bộ nhân sự chưa nộp?"
+                              description="Hệ thống sẽ phát thông báo nhắc nhở tới tất cả nhân sự đang ở trạng thái chưa làm hoặc đang soạn nháp."
+                              okText="Gửi ngay"
+                              cancelText="Hủy"
+                              onConfirm={() => handleRemind(selectedPeriodId)}
                             >
-                              Đôn đốc toàn bộ chưa nộp
-                            </Button>
-                          </Popconfirm>
+                              <Button
+                                type="primary"
+                                loading={remindingDeptId === 'all'}
+                                icon={<Bell className="w-4 h-4" />}
+                                className="h-10 rounded-xl font-semibold bg-gradient-to-r from-amber-500 to-orange-500 shadow-md shadow-amber-500/20"
+                              >
+                                Đôn đốc toàn bộ chưa nộp
+                              </Button>
+                            </Popconfirm>
+                          )}
                         </>
                       )}
                     </div>
@@ -4468,7 +4851,7 @@ export default function PMSDashboard() {
                           </div>
                           <div>
                             <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                              Hạn chót Nhân viên tự đánh giá
+                              Hạn chót nhân viên tự đánh giá
                             </div>
                             <div className="text-sm font-bold text-slate-800">
                               {new Date(progressData.period.selfReviewDeadline).toLocaleDateString('vi-VN')}
@@ -4507,7 +4890,7 @@ export default function PMSDashboard() {
                           </div>
                           <div>
                             <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                              Hạn chót Trưởng bộ phận duyệt
+                              Hạn chót trưởng bộ phận duyệt
                             </div>
                             <div className="text-sm font-bold text-slate-800">
                               {new Date(progressData.period.managerReviewDeadline).toLocaleDateString('vi-VN')}
@@ -4574,13 +4957,13 @@ export default function PMSDashboard() {
                         <div className="flex items-center justify-between">
                           <div>
                             <div className="text-xs font-bold text-blue-600 uppercase tracking-wider">
-                              2. Đã tự chấm (Chờ duyệt)
+                              2. Đã tự chấm (chờ duyệt)
                             </div>
                             <div className="text-3xl font-black text-blue-600 mt-1">
                               {progressData.summary.selfSubmittedTotal}
                             </div>
                             <div className="text-xs text-blue-700 mt-1">
-                              Đã nộp lên Trưởng phòng
+                              Đã nộp lên trưởng phòng
                             </div>
                           </div>
                           <div className="w-12 h-12 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
@@ -4634,7 +5017,7 @@ export default function PMSDashboard() {
                       <div>
                         <div className="font-bold text-slate-800 text-base flex items-center gap-2">
                           <Building2 className="w-5 h-5 text-indigo-600" />
-                          Tiến độ nộp bài theo 14 Phòng ban trực thuộc
+                          Tiến độ nộp bài theo 14 phòng ban trực thuộc
                         </div>
                         <div className="text-xs text-slate-500">
                           Theo dõi tỷ lệ hoàn thành của từng đơn vị và mở danh sách để đôn đốc cá nhân.
@@ -4689,7 +5072,7 @@ export default function PMSDashboard() {
                                 className={`px-2 py-0.5 rounded text-[13px] font-semibold ${
                                   record.notStarted > 0
                                     ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                    : 'bg-slate-50 text-slate-400'
+                                    : 'bg-slate-50 text-slate-500'
                                 }`}
                               >
                                 Chưa làm: {record.notStarted}
@@ -4699,7 +5082,7 @@ export default function PMSDashboard() {
                                 className={`px-2 py-0.5 rounded text-[13px] font-semibold ${
                                   record.selfSubmitted > 0
                                     ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                                    : 'bg-slate-50 text-slate-400'
+                                    : 'bg-slate-50 text-slate-500'
                                 }`}
                               >
                                 Đã tự chấm: {record.selfSubmitted}
@@ -4709,7 +5092,7 @@ export default function PMSDashboard() {
                                 className={`px-2 py-0.5 rounded text-[13px] font-semibold ${
                                   record.managerReviewed > 0
                                     ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                    : 'bg-slate-50 text-slate-400'
+                                    : 'bg-slate-50 text-slate-500'
                                 }`}
                               >
                                 QL đã chấm: {record.managerReviewed}
@@ -4755,23 +5138,25 @@ export default function PMSDashboard() {
                                 Xem danh sách
                               </Button>
 
-                              <Popconfirm
-                                title={`Đôn đốc nộp bài phòng ${record.name}?`}
-                                description="Hệ thống sẽ gửi thông báo nhắc nhở tới Trưởng phòng và các nhân viên chưa nộp bài."
-                                okText="Đôn đốc"
-                                cancelText="Hủy"
-                                onConfirm={() => selectedPeriodId && handleRemind(selectedPeriodId, record.id)}
-                              >
-                                <Tooltip title="Gửi nhắc nhở đôn đốc phòng ban này">
-                                  <Button
-                                    size="small"
-                                    type="text"
-                                    loading={remindingDeptId === record.id}
-                                    icon={<Bell className="w-3.5 h-3.5 text-amber-600" />}
-                                    className="rounded-lg hover:bg-amber-50"
-                                  />
-                                </Tooltip>
-                              </Popconfirm>
+                              {progressData?.period?.status !== 'CLOSED' && (
+                                <Popconfirm
+                                  title={`Đôn đốc nộp bài phòng ${record.name}?`}
+                                  description="Hệ thống sẽ gửi thông báo nhắc nhở tới trưởng phòng và các nhân viên chưa nộp bài."
+                                  okText="Đôn đốc"
+                                  cancelText="Hủy"
+                                  onConfirm={() => selectedPeriodId && handleRemind(selectedPeriodId, record.id)}
+                                >
+                                  <Tooltip title="Gửi nhắc nhở đôn đốc phòng ban này">
+                                    <Button
+                                      size="small"
+                                      type="text"
+                                      loading={remindingDeptId === record.id}
+                                      icon={<Bell className="w-3.5 h-3.5 text-amber-600" />}
+                                      className="rounded-lg hover:bg-amber-50"
+                                    />
+                                  </Tooltip>
+                                </Popconfirm>
+                              )}
                             </div>
                           ),
                         },
@@ -4800,7 +5185,7 @@ export default function PMSDashboard() {
                         Cơ cấu định tuyến cấp duyệt đánh giá
                       </div>
                       <div className="text-xs text-slate-600">
-                        Khóa managerId xác định chính xác Trưởng phòng duyệt bảng đăng ký KPI đầu kỳ và chấm điểm đối chiếu cuối kỳ cho từng nhân sự.
+                        Khóa managerId xác định chính xác trưởng phòng duyệt bảng đăng ký KPI đầu kỳ và chấm điểm đối chiếu cuối kỳ cho từng nhân sự.
                       </div>
                     </div>
                   </div>
@@ -4869,7 +5254,7 @@ export default function PMSDashboard() {
                           ))
                         ) : (
                           <div className="text-slate-500 text-sm py-4 text-center italic">
-                            Chưa có Trưởng bộ phận trong phòng ban này.
+                            Chưa có trưởng bộ phận trong phòng ban này.
                           </div>
                         )}
 
@@ -4877,7 +5262,7 @@ export default function PMSDashboard() {
                           <div className="mt-3 pt-3 border-t border-slate-100">
                             <div className="text-xs font-semibold text-rose-500 mb-2 flex items-center gap-1">
                               <AlertCircle className="w-3.5 h-3.5" />
-                              Nhân sự chưa gán Trưởng phòng duyệt ({dept.staffWithoutHead.length}):
+                              Nhân sự chưa gán trưởng phòng duyệt ({dept.staffWithoutHead.length}):
                             </div>
                             <div className="flex flex-wrap gap-1.5">
                               {dept.staffWithoutHead.map((s) => (
@@ -4913,8 +5298,21 @@ export default function PMSDashboard() {
                       setSelectedPeriodId(pid);
                       fetchProgressData(pid);
                     }}
-                    onDataChanged={() => fetchData('HR')}
+                    onDataChanged={() => fetchData('HR', { background: true })}
                   />
+                </motion.div>
+              )}
+
+              {/* TAB 10: NHẬT KÝ KIỂM TOÁN & SAO LƯU DỮ LIỆU (READ-ONLY) */}
+              {activeTab === 'audit_backup' && (
+                <motion.div
+                  key="audit_backup"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  transition={{ duration: 0.2 }}
+                >
+                  <AuditLogAndBackupWorkspace periods={periods} />
                 </motion.div>
               )}
             </AnimatePresence>
@@ -5124,7 +5522,9 @@ export default function PMSDashboard() {
             >
               <Select
                 allowClear
-                placeholder="Chọn Trưởng bộ phận phụ trách"
+                showSearch
+                optionFilterProp="label"
+                placeholder="Chọn trưởng bộ phận phụ trách"
                 options={employees
                   .filter((e) => !editingEmployee || e.id !== editingEmployee.id)
                   .map((e) => ({
@@ -5142,7 +5542,7 @@ export default function PMSDashboard() {
                 options={[
                   { value: 'EMPLOYEE', label: 'Nhân viên (EMPLOYEE)' },
                   { value: 'MANAGER', label: 'Trưởng bộ phận (MANAGER)' },
-                  { value: 'HR', label: 'Hội đồng nhân sự & đánh giá (HR)' },
+                  { value: 'HR', label: 'Hội đồng nhân sự & Đánh giá (HR)' },
                 ]}
               />
             </Form.Item>
@@ -5151,7 +5551,7 @@ export default function PMSDashboard() {
           {editingEmployee && (
             <Form.Item
               name="isActive"
-              label="Trạng thái làm việc (Khóa mềm tài khoản)"
+              label="Trạng thái làm việc (khóa mềm tài khoản)"
               valuePropName="checked"
             >
               <Switch
@@ -5185,7 +5585,7 @@ export default function PMSDashboard() {
             label="Tên phòng ban (*)"
             rules={[{ required: true, message: 'Vui lòng nhập tên phòng ban!' }]}
           >
-            <Input placeholder="VD: Phòng Công nghệ & Kỹ thuật Phần mềm..." />
+            <Input placeholder="VD: Phòng Công nghệ & Kỹ thuật phần mềm..." />
           </Form.Item>
         </Form>
       </Modal>
@@ -5212,7 +5612,7 @@ export default function PMSDashboard() {
             label="Tên chức danh / vị trí (*)"
             rules={[{ required: true, message: 'Vui lòng nhập tên chức danh!' }]}
           >
-            <Input placeholder="VD: Chuyên viên Cao cấp (Senior)..." />
+            <Input placeholder="VD: Chuyên viên cao cấp (Senior)..." />
           </Form.Item>
         </Form>
       </Modal>
@@ -5234,7 +5634,7 @@ export default function PMSDashboard() {
               <FileSpreadsheet className="w-4 h-4 text-blue-600" /> Quy chuẩn file Excel hợp lệ
             </div>
             <ul className="list-disc pl-4 space-y-1 mt-1 text-slate-600">
-              <li>Các cột bắt buộc: Mã NV (*), Họ và tên (*), Email (*), Mã phòng ban (*), Mã chức vụ (*).</li>
+              <li>Các cột bắt buộc: Mã NV (*), họ và tên (*), email (*), mã phòng ban (*), mã chức vụ (*).</li>
               <li>Cột tùy chọn: Số điện thoại, Mã quản lý trực tiếp.</li>
               <li>Hệ thống tự động tạo tài khoản đăng nhập (mật khẩu mặc định: password123).</li>
             </ul>
@@ -5416,7 +5816,7 @@ export default function PMSDashboard() {
                     ? 'Năng lực chuyên môn'
                     : 'Thái độ kỷ luật'}
                 </span>
-                <span className="text-xs text-slate-400 font-mono">ID #{viewingCriterion.id}</span>
+                <span className="text-xs text-slate-500 tabular-nums">Mã tiêu chí #{viewingCriterion.id}</span>
               </div>
               <h3 className="text-base font-bold text-slate-900">{viewingCriterion.name}</h3>
               <p className="text-xs text-slate-600 mt-1">
@@ -5525,6 +5925,16 @@ export default function PMSDashboard() {
         }}
       >
         <Form form={templateForm} layout="vertical" className="mt-4 space-y-3">
+          {Boolean(editingTemplate && (editingTemplate._count?.evaluationForms ?? 0) > 0) && (
+            <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-800 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+              <span>
+                Mẫu phiếu này đã được phát hành cho{' '}
+                <strong>{editingTemplate?._count?.evaluationForms}</strong> phiếu đánh giá nên chỉ được đổi tên và mô tả; hãy dùng nút <strong>Nhân bản</strong> nếu muốn tạo bộ tiêu chí/trọng số mới.
+              </span>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Form.Item
               name="name"
@@ -5540,6 +5950,7 @@ export default function PMSDashboard() {
               rules={[{ required: true, message: 'Vui lòng chọn chức vụ áp dụng!' }]}
             >
               <Select
+                disabled={Boolean(editingTemplate && (editingTemplate._count?.evaluationForms ?? 0) > 0)}
                 placeholder="Chọn chức danh công việc"
                 options={positions.map((p) => ({
                   value: p.id,
@@ -5575,6 +5986,7 @@ export default function PMSDashboard() {
 
               <Button
                 size="small"
+                disabled={Boolean(editingTemplate && (editingTemplate._count?.evaluationForms ?? 0) > 0)}
                 icon={<Sliders className="w-3.5 h-3.5" />}
                 onClick={handleAutoBalanceWeights}
                 className="rounded-lg text-xs font-semibold bg-white shadow-2xs border-slate-300 text-slate-700 hover:text-indigo-600"
@@ -5625,6 +6037,9 @@ export default function PMSDashboard() {
               </span>
 
               <Select
+                showSearch
+                optionFilterProp="label"
+                disabled={Boolean(editingTemplate && (editingTemplate._count?.evaluationForms ?? 0) > 0)}
                 placeholder="+ Thêm tiêu chí vào mẫu phiếu"
                 className="w-72"
                 value={null}
@@ -5641,6 +6056,7 @@ export default function PMSDashboard() {
             <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
               {templateItemsDraft.map((item) => {
                 const crit = criteria.find((c) => c.id === item.criterionId);
+                const tmplLocked = Boolean(editingTemplate && (editingTemplate._count?.evaluationForms ?? 0) > 0);
                 return (
                   <div
                     key={item.criterionId}
@@ -5666,6 +6082,7 @@ export default function PMSDashboard() {
                     <div className="flex items-center gap-2 shrink-0">
                       <span className="text-xs text-slate-500 font-medium">Trọng số:</span>
                       <InputNumber
+                        disabled={tmplLocked}
                         min={1}
                         max={100}
                         value={item.weight}
@@ -5678,6 +6095,7 @@ export default function PMSDashboard() {
                       <Button
                         type="text"
                         size="small"
+                        disabled={tmplLocked}
                         icon={<Trash2 className="w-3.5 h-3.5 text-rose-500" />}
                         onClick={() => handleRemoveCriterionFromDraft(item.criterionId)}
                       />
@@ -5799,7 +6217,7 @@ export default function PMSDashboard() {
                       100.0%
                     </td>
                     <td colSpan={3} className="p-2.5 text-xs text-slate-600">
-                      Quy đổi điểm tổng kết theo Thang điểm A / B / C / D
+                      Quy đổi điểm tổng kết theo thang điểm A / B / C / D
                     </td>
                   </tr>
                 </tfoot>
@@ -5869,7 +6287,7 @@ export default function PMSDashboard() {
         title={
           <div className="flex items-center gap-2 text-indigo-900">
             <BookOpen className="w-5 h-5 text-indigo-600" />
-            Tra cứu kho tiêu chí Rubric & quy tắc xếp loại chuẩn
+            Tra cứu kho tiêu chí Rubric & Quy tắc xếp loại chuẩn
           </div>
         }
         open={rubricLookupOpen}
@@ -5991,14 +6409,14 @@ export default function PMSDashboard() {
                   className="rounded-lg text-xs font-medium"
                   onClick={() => handleApplyPeriodPreset('half_year')}
                 >
-                  🌓 6 Tháng (Bán niên)
+                  🌓 6 tháng (bán niên)
                 </Button>
                 <Button
                   size="small"
                   className="rounded-lg text-xs font-medium"
                   onClick={() => handleApplyPeriodPreset('full_year')}
                 >
-                  🌟 Tổng kết Năm
+                  🌟 Tổng kết năm
                 </Button>
               </div>
             </div>
@@ -6037,7 +6455,7 @@ export default function PMSDashboard() {
                   name="selfReviewDeadline"
                   label={
                     <span className="text-xs font-semibold text-blue-700">
-                      2. Hạn chót Nhân viên tự đánh giá
+                      2. Hạn chót nhân viên tự đánh giá
                     </span>
                   }
                   rules={[{ required: true, message: 'Chọn hạn chót tự đánh giá!' }]}
@@ -6049,7 +6467,7 @@ export default function PMSDashboard() {
                   name="managerReviewDeadline"
                   label={
                     <span className="text-xs font-semibold text-indigo-700">
-                      3. Hạn chót Trưởng bộ phận duyệt
+                      3. Hạn chót trưởng bộ phận duyệt
                     </span>
                   }
                   rules={[{ required: true, message: 'Chọn hạn chót QL duyệt!' }]}
@@ -6070,7 +6488,7 @@ export default function PMSDashboard() {
                 name="goalDeadline"
                 label={
                   <span className="text-xs font-semibold text-indigo-700">
-                    Hạn đăng ký Mục tiêu KPI đầu kỳ (tùy chọn)
+                    Hạn đăng ký mục tiêu KPI đầu kỳ (tùy chọn)
                   </span>
                 }
                 className="mb-0"
@@ -6089,8 +6507,14 @@ export default function PMSDashboard() {
                 options={[
                   { value: 'OPEN', label: 'Đang mở (OPEN) - Cho phép nhân sự bắt đầu làm bài' },
                   { value: 'DRAFT', label: 'Bản nháp (DRAFT) - Đang chuẩn bị, chưa mở phát động' },
-                  { value: 'REVIEWING', label: 'Đang chấm điểm (REVIEWING) - Giai đoạn quản lý đánh giá' },
-                  { value: 'CLOSED', label: 'Đã đóng / Khóa sổ (CLOSED) - Khóa toàn bộ dữ liệu' },
+                  ...(editingPeriod
+                    ? [
+                        {
+                          value: 'REVIEWING',
+                          label: 'Đang chấm điểm (REVIEWING) - Giai đoạn quản lý đánh giá',
+                        },
+                      ]
+                    : []),
                 ]}
               />
             </Form.Item>
@@ -6124,10 +6548,12 @@ export default function PMSDashboard() {
         onClose={() => setDeptStaffDrawerOpen(false)}
         open={deptStaffDrawerOpen}
         extra={
-          selectedDeptStaffList && selectedPeriodId && (
+          selectedDeptStaffList &&
+          selectedPeriodId &&
+          progressData?.period?.status !== 'CLOSED' && (
             <Popconfirm
               title={`Đôn đốc toàn bộ nhân sự chưa nộp phòng ${selectedDeptStaffList.name}?`}
-              description="Hệ thống sẽ gửi thông báo nhắc nhở tới Trưởng phòng và các nhân viên chưa nộp bài."
+              description="Hệ thống sẽ gửi thông báo nhắc nhở tới trưởng phòng và các nhân viên chưa nộp bài."
               okText="Đôn đốc"
               cancelText="Hủy"
               onConfirm={() => handleRemind(selectedPeriodId, selectedDeptStaffList.id)}
@@ -6253,7 +6679,9 @@ export default function PMSDashboard() {
                   align: 'center',
                   render: (_: unknown, record: StaffProgressItem) => {
                     const isPending = record.status === 'NOT_STARTED' || record.status === 'DRAFT';
-                    if (!isPending || !selectedPeriodId) return null;
+                    if (!isPending || !selectedPeriodId || progressData?.period?.status === 'CLOSED') {
+                      return null;
+                    }
                     return (
                       <Tooltip title={`Gửi đôn đốc riêng cho ${record.fullName}`}>
                         <Button
@@ -6334,9 +6762,28 @@ export default function PMSDashboard() {
         </div>
       </Modal>
 
+      {/* ================= MODAL BẢNG KPI CÓ SẴN (HR TOÀN CÔNG TY) ================= */}
+      <Modal
+        open={hrCatalogModalOpen}
+        onCancel={() => setHrCatalogModalOpen(false)}
+        footer={null}
+        width={1160}
+        destroyOnHidden
+        title={null}
+      >
+        <div className="pt-2">
+          <GoalCatalogSection
+            role="HR"
+            periods={periods}
+            selectedPeriodId={selectedPeriodId}
+            onSelectPeriod={(pid) => setSelectedPeriodId(pid)}
+          />
+        </div>
+      </Modal>
+
       {/* ================= FOOTER ================= */}
       <footer className="text-center text-xs text-slate-500 py-6 border-t border-slate-200/80 bg-white/40">
-        Hệ thống quản lý hiệu suất & đánh giá xếp loại nhân sự (PMS Enterprise) • Bản quyền © 2026
+        Hệ thống quản lý hiệu suất & Đánh giá xếp loại nhân sự (PMS Enterprise) • Bản quyền © 2026
       </footer>
     </div>
   );

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { parsePositiveInt } from '@/lib/evaluation-utils';
 
 // POST: Phát hành phiếu đánh giá tự động hàng loạt cho nhân sự đang hoạt động (US-03.2)
 export async function POST(
@@ -9,13 +10,16 @@ export async function POST(
 ) {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'HR') {
-      return NextResponse.json({ error: 'Chỉ Hội đồng Nhân sự (HR) mới có quyền phát hành phiếu đánh giá' }, { status: 403 });
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+    if (session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ hội đồng nhân sự (HR) mới có quyền phát hành phiếu đánh giá' }, { status: 403 });
     }
 
     const { id } = await params;
-    const periodId = parseInt(id, 10);
-    if (isNaN(periodId)) {
+    const periodId = parsePositiveInt(id);
+    if (!periodId) {
       return NextResponse.json({ error: 'Mã kỳ đánh giá không hợp lệ' }, { status: 400 });
     }
 
@@ -25,6 +29,12 @@ export async function POST(
 
     if (!period) {
       return NextResponse.json({ error: 'Không tìm thấy kỳ đánh giá' }, { status: 404 });
+    }
+    if (period.status === 'CLOSED') {
+      return NextResponse.json(
+        { error: 'Kỳ đánh giá đã khóa dữ liệu chỉ đọc (Read-only), không thể phát hành thêm phiếu!' },
+        { status: 403 }
+      );
     }
 
     // 1. Quét danh sách toàn bộ nhân sự đang hoạt động (bỏ qua nhân sự ngừng hoạt động)
@@ -46,11 +56,12 @@ export async function POST(
       include: {
         items: true,
       },
+      orderBy: { id: 'asc' },
     });
 
     if (templates.length === 0) {
       return NextResponse.json(
-        { error: 'Chưa có Mẫu phiếu đánh giá nào trong hệ thống! Vui lòng tạo mẫu phiếu ở Phân hệ 2 trước.' },
+        { error: 'Chưa có mẫu phiếu đánh giá nào trong hệ thống! Vui lòng tạo mẫu phiếu ở phân hệ 2 trước.' },
         { status: 400 }
       );
     }

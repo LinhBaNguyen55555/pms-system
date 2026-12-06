@@ -18,7 +18,6 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import type { UploadFile } from 'antd/es/upload/interface';
 import {
-  Award,
   BookOpen,
   CheckCircle2,
   ExternalLink,
@@ -33,20 +32,20 @@ import {
   Trash2,
   UploadCloud,
 } from 'lucide-react';
+import DirectCommentButton from '@/components/comments/DirectCommentButton';
 import {
   computeWeightedScoreClient,
   formatFileSize,
   FORM_STATUS_CONFIG,
   parseRubricLevels,
   resolveGradeClient,
-  REWARD_TYPE_CONFIG,
   type CriterionInfo,
   type EvaluationDetailItem,
   type EvaluationFormRecord,
   type GradingScaleItem,
-  type RewardType,
 } from './types';
 import ApprovedGoalsReference from '@/components/goals/ApprovedGoalsReference';
+import EvaluationResultComparisonBlock from './EvaluationResultComparisonBlock';
 
 interface SelfEvaluationPanelProps {
   form: EvaluationFormRecord | null;
@@ -54,6 +53,7 @@ interface SelfEvaluationPanelProps {
   isSelfReviewLocked?: boolean;
   isPastSelfDeadline?: boolean;
   onRefresh: () => Promise<void>;
+  onFormUpdated?: (updatedForm: EvaluationFormRecord) => void;
 }
 
 const SCORE_LEVEL_OPTIONS = [
@@ -70,6 +70,7 @@ export default function SelfEvaluationPanel({
   isSelfReviewLocked = false,
   isPastSelfDeadline = false,
   onRefresh,
+  onFormUpdated,
 }: SelfEvaluationPanelProps) {
   const { message } = App.useApp();
 
@@ -158,7 +159,14 @@ export default function SelfEvaluationPanel({
       const data = await res.json();
       if (res.ok) {
         message.success(data.message);
-        await onRefresh();
+        if (onFormUpdated && data.form) {
+          onFormUpdated({
+            ...data.form,
+            approvedGoals: data.form.approvedGoals ?? form.approvedGoals,
+          });
+        } else {
+          await onRefresh();
+        }
       } else {
         message.error(data.error || 'Lỗi lưu bản tự đánh giá');
       }
@@ -379,6 +387,14 @@ export default function SelfEvaluationPanel({
                         </span>
                       ) : null}
                     </a>
+                    <DirectCommentButton
+                      targetType="EVIDENCE"
+                      targetId={ev.id}
+                      targetTitle={ev.fileName}
+                      initialCount={ev._count?.discussionComments ?? 0}
+                      readOnly={form.period.status === 'CLOSED'}
+                      compact
+                    />
                     {!isSelfReviewLocked && (
                       <Tooltip title="Xóa minh chứng">
                         <Button
@@ -396,16 +412,26 @@ export default function SelfEvaluationPanel({
               </div>
             )}
 
-            {!isSelfReviewLocked && (
-              <Button
-                size="small"
-                icon={<Paperclip className="w-3.5 h-3.5 text-indigo-600" />}
-                onClick={() => handleOpenEvidenceModal(record)}
-                className="rounded-lg text-xs font-medium border-indigo-200 text-indigo-700 bg-indigo-50/40"
-              >
-                Đính kèm file / link
-              </Button>
-            )}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!isSelfReviewLocked && (
+                <Button
+                  size="small"
+                  icon={<Paperclip className="w-3.5 h-3.5 text-indigo-600" />}
+                  onClick={() => handleOpenEvidenceModal(record)}
+                  className="rounded-lg text-xs font-medium border-indigo-200 text-indigo-700 bg-indigo-50/40"
+                >
+                  Đính kèm file / link
+                </Button>
+              )}
+              <DirectCommentButton
+                targetType="EVALUATION_DETAIL"
+                targetId={record.id}
+                targetTitle={record.criterion.name}
+                initialCount={record._count?.discussionComments ?? 0}
+                readOnly={form.period.status === 'CLOSED'}
+                label="Trao đổi tiêu chí"
+              />
+            </div>
           </div>
         );
       },
@@ -414,12 +440,19 @@ export default function SelfEvaluationPanel({
 
   if (showManagerResult) {
     columns.push({
-      title: 'Điểm QL duyệt',
+      title: 'QL / HĐ duyệt',
       key: 'managerScore',
-      width: 120,
+      width: 135,
       align: 'center',
-      render: (_, record) =>
-        record.managerScore !== null && record.managerScore !== undefined ? (
+      render: (_, record) => {
+        if (record.managerScore === null || record.managerScore === undefined) {
+          return <span className="text-slate-500">—</span>;
+        }
+        const delta =
+          record.selfScore !== null && record.selfScore !== undefined
+            ? Math.round((record.managerScore - record.selfScore) * 100) / 100
+            : null;
+        return (
           <div className="space-y-0.5">
             <Tag color="cyan" className="m-0 font-bold tabular-nums">
               {record.managerScore} / 5 sao
@@ -427,10 +460,14 @@ export default function SelfEvaluationPanel({
             <div className="text-[11.5px] font-semibold text-slate-600 tabular-nums">
               {Math.round(((record.managerScore / 5) * record.weight) * 100) / 100} / {record.weight}đ
             </div>
+            {delta !== null && (
+              <div className="text-[10.5px] font-bold tabular-nums text-indigo-700">
+                {delta === 0 ? 'Khớp tự chấm' : delta > 0 ? `+${delta} sao` : `${delta} sao`}
+              </div>
+            )}
           </div>
-        ) : (
-          <span className="text-slate-500">—</span>
-        ),
+        );
+      },
     });
   }
 
@@ -519,7 +556,7 @@ export default function SelfEvaluationPanel({
 
             <Popconfirm
               title="Xác nhận nộp phiếu tự đánh giá?"
-              description="Sau khi nộp, phiếu sẽ bị khóa chỉnh sửa và gửi cho Trưởng bộ phận chấm đối chiếu."
+              description="Sau khi nộp, phiếu sẽ bị khóa chỉnh sửa và gửi cho trưởng bộ phận chấm đối chiếu."
               okText="Xác nhận nộp"
               cancelText="Kiểm tra lại"
               onConfirm={() => handleSaveSelfEvaluation('SUBMIT')}
@@ -538,73 +575,13 @@ export default function SelfEvaluationPanel({
         </div>
       )}
 
-      {/* Manager & Council Result Block */}
-      {showManagerResult && (
-        <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-50/60 to-blue-50/40 border border-emerald-200 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 font-bold text-sm text-slate-900">
-              <Award className="w-5 h-5 text-emerald-600" />
-              Kết quả đánh giá từ Trưởng bộ phận & Hội đồng Nhân sự
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {form.managerTotalScore !== null && (
-                <Tag color="blue" className="m-0 font-bold tabular-nums px-3 py-0.5 text-xs">
-                  Điểm QL chấm: {form.managerTotalScore}/100
-                </Tag>
-              )}
-              {form.finalScore !== null && (
-                <Tag color="emerald" className="m-0 font-bold tabular-nums px-3 py-0.5 text-xs">
-                  {form.status === 'COMPLETED' ? 'Điểm chung cuộc:' : 'Điểm dự kiến:'} {form.finalScore}/100
-                </Tag>
-              )}
-              {form.finalGrade && (
-                <Tag color="purple" className="m-0 font-black px-3 py-0.5 text-xs">
-                  Xếp loại {form.status === 'COMPLETED' ? 'chính thức' : 'dự kiến'}: Hạng {form.finalGrade}
-                </Tag>
-              )}
-            </div>
-          </div>
-
-          {form.managerNote && (
-            <div className="p-3 rounded-xl bg-white/90 border border-slate-200 text-xs text-slate-700 leading-relaxed">
-              <div className="font-bold text-slate-900 mb-1">Nhận xét của Trưởng bộ phận:</div>
-              <div className="whitespace-pre-line">{form.managerNote}</div>
-            </div>
-          )}
-
-          {form.councilNote && (
-            <div className="p-3 rounded-xl bg-white/90 border border-indigo-200 text-xs text-slate-700 leading-relaxed">
-              <div className="font-bold text-indigo-900 mb-1">Ghi chú của Hội đồng Nhân sự:</div>
-              <div className="whitespace-pre-line">{form.councilNote}</div>
-            </div>
-          )}
-
-          {form.rewardProposals && form.rewardProposals.length > 0 && (
-            <div className="p-3 rounded-xl bg-white/90 border border-slate-200 space-y-1.5">
-              <div className="text-xs font-bold text-slate-900">Đề xuất chế độ đãi ngộ:</div>
-              <div className="flex flex-wrap gap-2">
-                {form.rewardProposals.map((rp) => {
-                  const cfg = REWARD_TYPE_CONFIG[rp.type as RewardType];
-                  const approvalTag =
-                    rp.status === 'APPROVED'
-                      ? 'Đã duyệt'
-                      : rp.status === 'REJECTED'
-                      ? 'Không duyệt'
-                      : 'Chờ Hội đồng';
-                  return (
-                    <div key={rp.id} className="text-xs px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200">
-                      <span className="font-bold text-slate-800">{cfg?.label || rp.type}</span>
-                      {' • '}
-                      <span className="font-semibold text-indigo-700">{approvalTag}</span>
-                      {rp.reason && <span className="text-slate-600"> — {rp.reason}</span>}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+      {/* Manager & Council Result Block + Confirm / Appeal Actions (US-08) */}
+      <EvaluationResultComparisonBlock
+        form={form}
+        gradingScales={gradingScales}
+        onRefresh={onRefresh}
+        onFormUpdated={onFormUpdated}
+      />
 
       {/* Approval Audit Trail */}
       {form.approvalLogs && form.approvalLogs.length > 0 && (
@@ -617,17 +594,32 @@ export default function SelfEvaluationPanel({
             {form.approvalLogs.map((log) => (
               <div
                 key={log.id}
-                className="text-xs px-3 py-2 rounded-lg bg-slate-50 border border-slate-200/80 flex flex-wrap items-center justify-between gap-2"
+                className="text-xs px-3 py-2 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1.5"
               >
-                <div className="text-slate-700">
-                  <strong className="text-slate-900">
-                    {log.actor?.employee?.fullName || log.actor?.username || 'Hệ thống'}
-                  </strong>
-                  {log.comment ? ` — ${log.comment}` : ` (${log.action})`}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-slate-700">
+                    <strong className="text-slate-900">
+                      {log.actor?.employee?.fullName || log.actor?.username || 'Hệ thống'}
+                    </strong>
+                    {log.comment ? ` — ${log.comment}` : ` (${log.action})`}
+                  </div>
+                  <span className="text-[11px] text-slate-500 tabular-nums">
+                    {new Date(log.createdAt).toLocaleString('vi-VN')}
+                  </span>
                 </div>
-                <span className="text-[11px] text-slate-500 tabular-nums">
-                  {new Date(log.createdAt).toLocaleString('vi-VN')}
-                </span>
+                {Array.isArray(log.changes) && log.changes.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {log.changes.map((chg, idx) => (
+                      <Tag
+                        key={`${log.id}-c-${idx}`}
+                        color="geekblue"
+                        className="!m-0 !text-[11px] tabular-nums"
+                      >
+                        <span className="font-semibold">{chg.label}:</span> {chg.before} → {chg.after}
+                      </Tag>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -701,7 +693,7 @@ export default function SelfEvaluationPanel({
                       <Input
                         value={linkTitle}
                         onChange={(e) => setLinkTitle(e.target.value)}
-                        placeholder="Ví dụ: Báo cáo KPI Quý 4 trên Google Drive"
+                        placeholder="Ví dụ: Báo cáo KPI quý 4 trên Google Drive"
                       />
                     </div>
                     <div>

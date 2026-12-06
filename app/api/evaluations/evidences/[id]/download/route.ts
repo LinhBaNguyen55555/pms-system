@@ -62,7 +62,15 @@ export async function GET(
     }
 
     if (evidence.fileType === 'LINK') {
-      return NextResponse.redirect(evidence.fileUrl);
+      try {
+        const parsed = new URL(evidence.fileUrl);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return NextResponse.json({ error: 'Liên kết minh chứng không hợp lệ' }, { status: 400 });
+        }
+        return NextResponse.redirect(parsed.toString());
+      } catch {
+        return NextResponse.json({ error: 'Liên kết minh chứng không hợp lệ' }, { status: 400 });
+      }
     }
 
     if (!evidence.fileData) {

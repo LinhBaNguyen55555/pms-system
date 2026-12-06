@@ -84,7 +84,7 @@ body {
   border-bottom: 1px solid #cbd5e1 !important;
   padding: 13px 12px !important;
 }
-.ant-table-tbody > tr > td {
+.ant-table-tbody > tr:not(.ant-table-measure-row) > td {
   border-bottom: 1px solid #e2e8f0 !important;
   padding: 13px 12px !important;
   vertical-align: middle !important;
@@ -107,10 +107,16 @@ body {
 .ant-table-wrapper .ant-table.ant-table-bordered > .ant-table-container > .ant-table-header > table > thead > tr > th::before {
   display: none !important;
 }
-.ant-table-wrapper .ant-table.ant-table-bordered > .ant-table-container > .ant-table-content > table > tbody > tr > td,
-.ant-table-wrapper .ant-table.ant-table-bordered > .ant-table-container > .ant-table-body > table > tbody > tr > td {
+.ant-table-wrapper .ant-table.ant-table-bordered > .ant-table-container > .ant-table-content > table > tbody > tr:not(.ant-table-measure-row) > td,
+.ant-table-wrapper .ant-table.ant-table-bordered > .ant-table-container > .ant-table-body > table > tbody > tr:not(.ant-table-measure-row) > td {
   border-inline-end: 1px solid #e2e8f0 !important;
   border-bottom: 1px solid #e2e8f0 !important;
+}
+.ant-table-tbody > tr.ant-table-measure-row > td {
+  padding: 0 !important;
+  border: 0 !important;
+  height: 0 !important;
+  line-height: 0 !important;
 }
 .ant-table-wrapper .ant-table.ant-table-bordered > .ant-table-container > .ant-table-content > table > tbody > tr > td:last-child,
 .ant-table-wrapper .ant-table.ant-table-bordered > .ant-table-container > .ant-table-body > table > tbody > tr > td:last-child {

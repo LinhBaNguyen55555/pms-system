@@ -49,11 +49,15 @@ export async function POST(request: NextRequest) {
       fileSize = check.fileSize;
       fileBuffer = Buffer.from(await uploaded.arrayBuffer());
     } else {
-      const body = await request.json();
-      detailId = parsePositiveInt(body.detailId);
-      const rawUrl = typeof body.fileUrl === 'string' ? body.fileUrl.trim() : '';
-      const rawName = typeof body.fileName === 'string' ? body.fileName.trim() : '';
-      description = typeof body.description === 'string' && body.description.trim() ? body.description.trim() : null;
+      const body = await request.json().catch(() => null);
+      if (!body || typeof body !== 'object') {
+        return NextResponse.json({ error: 'Dữ liệu gửi lên không đúng định dạng JSON' }, { status: 400 });
+      }
+      detailId = parsePositiveInt((body as Record<string, unknown>).detailId as string | number | null | undefined);
+      const rawUrl = typeof (body as Record<string, unknown>).fileUrl === 'string' ? String((body as Record<string, unknown>).fileUrl).trim() : '';
+      const rawName = typeof (body as Record<string, unknown>).fileName === 'string' ? String((body as Record<string, unknown>).fileName).trim() : '';
+      const rawDesc = (body as Record<string, unknown>).description;
+      description = typeof rawDesc === 'string' && rawDesc.trim() ? rawDesc.trim().slice(0, 1000) : null;
 
       if (!rawUrl) {
         return NextResponse.json({ error: 'Vui lòng nhập đường liên kết minh chứng' }, { status: 400 });
@@ -72,7 +76,7 @@ export async function POST(request: NextRequest) {
 
       fileType = 'LINK';
       fileUrl = parsedUrl.toString();
-      fileName = rawName || parsedUrl.hostname;
+      fileName = (rawName || parsedUrl.hostname).slice(0, 255);
     }
 
     if (!detailId) {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { parsePeriodDateInput, parsePositiveInt } from '@/lib/evaluation-utils';
 
 // GET: Chi tiết một kỳ đánh giá
 export async function GET(
@@ -14,8 +15,8 @@ export async function GET(
     }
 
     const { id } = await params;
-    const periodId = parseInt(id, 10);
-    if (isNaN(periodId)) {
+    const periodId = parsePositiveInt(id);
+    if (!periodId) {
       return NextResponse.json({ error: 'Mã kỳ đánh giá không hợp lệ' }, { status: 400 });
     }
 
@@ -58,39 +59,109 @@ export async function PUT(
 ) {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'HR') {
-      return NextResponse.json({ error: 'Chỉ Hội đồng Nhân sự (HR) mới có quyền chỉnh sửa kỳ đánh giá' }, { status: 403 });
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+    if (session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ hội đồng nhân sự (HR) mới có quyền chỉnh sửa kỳ đánh giá' }, { status: 403 });
     }
 
     const { id } = await params;
-    const periodId = parseInt(id, 10);
-    if (isNaN(periodId)) {
+    const periodId = parsePositiveInt(id);
+    if (!periodId) {
       return NextResponse.json({ error: 'Mã kỳ đánh giá không hợp lệ' }, { status: 400 });
     }
 
-    const body = await request.json();
-    const { name, startDate, goalDeadline, selfReviewDeadline, managerReviewDeadline, endDate, status } = body;
+    const existingPeriod = await prisma.appraisalPeriod.findUnique({ where: { id: periodId } });
+    if (!existingPeriod) {
+      return NextResponse.json({ error: 'Không tìm thấy kỳ đánh giá' }, { status: 404 });
+    }
+    if (existingPeriod.status === 'CLOSED') {
+      return NextResponse.json(
+        {
+          error:
+            'Kỳ đánh giá đã được chốt sổ và khóa dữ liệu chỉ đọc (Read-only), không thể chỉnh sửa hoặc mở lại!',
+        },
+        { status: 403 }
+      );
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Dữ liệu gửi lên không đúng định dạng JSON' }, { status: 400 });
+    }
+
+    const { name, startDate, goalDeadline, selfReviewDeadline, managerReviewDeadline, endDate, status, gradeAQuota } = body;
 
     const dataToUpdate: Record<string, unknown> = {};
 
-    if (name) dataToUpdate.name = name.trim();
-    if (status) dataToUpdate.status = status;
+    if (name !== undefined) {
+      const trimmedName = typeof name === 'string' ? name.trim() : '';
+      if (!trimmedName) {
+        return NextResponse.json({ error: 'Tên kỳ đánh giá không được để trống' }, { status: 400 });
+      }
+      dataToUpdate.name = trimmedName;
+    }
 
-    if (startDate && selfReviewDeadline && managerReviewDeadline && endDate) {
-      const start = new Date(startDate);
-      const selfDeadline = new Date(selfReviewDeadline);
-      const mgrDeadline = new Date(managerReviewDeadline);
-      const end = new Date(endDate);
-      const parsedGoalDeadline =
-        goalDeadline && String(goalDeadline).trim() !== '' ? new Date(goalDeadline) : null;
+    let nextStatus = existingPeriod.status;
+    if (status !== undefined && status !== null && status !== '') {
+      const normalizedStatus = String(status).trim().toUpperCase();
+      if (!['DRAFT', 'OPEN', 'REVIEWING', 'CLOSED'].includes(normalizedStatus)) {
+        return NextResponse.json(
+          { error: 'Trạng thái kỳ phải là DRAFT, OPEN, REVIEWING hoặc CLOSED!' },
+          { status: 400 }
+        );
+      }
+      dataToUpdate.status = normalizedStatus;
+      nextStatus = normalizedStatus;
+    }
 
-      if (
-        isNaN(start.getTime()) ||
-        isNaN(selfDeadline.getTime()) ||
-        isNaN(mgrDeadline.getTime()) ||
-        isNaN(end.getTime()) ||
-        (parsedGoalDeadline && isNaN(parsedGoalDeadline.getTime()))
-      ) {
+    if (gradeAQuota !== undefined && gradeAQuota !== null && gradeAQuota !== '') {
+      const parsedQuota = Number(gradeAQuota);
+      if (!Number.isFinite(parsedQuota) || parsedQuota < 1 || parsedQuota > 100) {
+        return NextResponse.json(
+          { error: 'Hạn mức loại A phải nằm trong khoảng 1% đến 100%!' },
+          { status: 400 }
+        );
+      }
+      dataToUpdate.gradeAQuota = Math.round(parsedQuota * 10) / 10;
+    }
+
+    const hasDatePatch =
+      startDate !== undefined ||
+      goalDeadline !== undefined ||
+      selfReviewDeadline !== undefined ||
+      managerReviewDeadline !== undefined ||
+      endDate !== undefined;
+
+    if (hasDatePatch) {
+      const start =
+        startDate !== undefined ? parsePeriodDateInput(startDate, false) : existingPeriod.startDate;
+      const selfDeadline =
+        selfReviewDeadline !== undefined
+          ? parsePeriodDateInput(selfReviewDeadline, true)
+          : existingPeriod.selfReviewDeadline;
+      const mgrDeadline =
+        managerReviewDeadline !== undefined
+          ? parsePeriodDateInput(managerReviewDeadline, true)
+          : existingPeriod.managerReviewDeadline;
+      const end =
+        endDate !== undefined ? parsePeriodDateInput(endDate, true) : existingPeriod.endDate;
+
+      let parsedGoalDeadline: Date | null = existingPeriod.goalDeadline;
+      let goalDateInvalid = false;
+      if (goalDeadline !== undefined) {
+        if (goalDeadline === null || String(goalDeadline).trim() === '') {
+          parsedGoalDeadline = null;
+        } else {
+          parsedGoalDeadline = parsePeriodDateInput(goalDeadline, true);
+          if (!parsedGoalDeadline) goalDateInvalid = true;
+        }
+      }
+
+      if (!start || !selfDeadline || !mgrDeadline || !end || goalDateInvalid) {
         return NextResponse.json({ error: 'Định dạng ngày tháng không hợp lệ' }, { status: 400 });
       }
 
@@ -106,25 +177,48 @@ export async function PUT(
       }
 
       if (selfDeadline >= mgrDeadline) {
-        return NextResponse.json({ error: 'Hạn chót nhân viên tự đánh giá phải trước hạn chót Quản lý duyệt!' }, { status: 400 });
+        return NextResponse.json({ error: 'Hạn chót nhân viên tự đánh giá phải trước hạn chót quản lý duyệt!' }, { status: 400 });
       }
 
       if (mgrDeadline > end) {
-        return NextResponse.json({ error: 'Hạn chót Quản lý duyệt không được vượt quá ngày kết thúc kỳ!' }, { status: 400 });
+        return NextResponse.json({ error: 'Hạn chót quản lý duyệt không được vượt quá ngày kết thúc kỳ!' }, { status: 400 });
       }
 
-      dataToUpdate.startDate = start;
-      if (goalDeadline !== undefined) {
-        dataToUpdate.goalDeadline = parsedGoalDeadline;
-      }
-      dataToUpdate.selfReviewDeadline = selfDeadline;
-      dataToUpdate.managerReviewDeadline = mgrDeadline;
-      dataToUpdate.endDate = end;
+      if (startDate !== undefined) dataToUpdate.startDate = start;
+      if (goalDeadline !== undefined) dataToUpdate.goalDeadline = parsedGoalDeadline;
+      if (selfReviewDeadline !== undefined) dataToUpdate.selfReviewDeadline = selfDeadline;
+      if (managerReviewDeadline !== undefined) dataToUpdate.managerReviewDeadline = mgrDeadline;
+      if (endDate !== undefined) dataToUpdate.endDate = end;
     }
 
-    const updated = await prisma.appraisalPeriod.update({
-      where: { id: periodId },
-      data: dataToUpdate,
+    const isLockingNow = nextStatus === 'CLOSED';
+    const updated = await prisma.$transaction(async (tx) => {
+      const saved = await tx.appraisalPeriod.update({
+        where: { id: periodId },
+        data: dataToUpdate,
+      });
+
+      if (isLockingNow) {
+        await tx.approvalLog.create({
+          data: {
+            periodId: periodId,
+            action: 'PERIOD_LOCK',
+            actorId: session.userId,
+            previousState: existingPeriod.status,
+            newState: 'CLOSED',
+            comment: `Khóa sổ kỳ "${saved.name}" và chuyển toàn bộ dữ liệu sang chế độ chỉ đọc (Read-only)`,
+            changes: [
+              {
+                label: 'Chế độ dữ liệu kỳ',
+                before: existingPeriod.status,
+                after: 'CLOSED (Read-only)',
+              },
+            ],
+          },
+        });
+      }
+
+      return saved;
     });
 
     return NextResponse.json({
@@ -144,20 +238,34 @@ export async function DELETE(
 ) {
   try {
     const session = await getSession();
-    if (!session || session.role !== 'HR') {
-      return NextResponse.json({ error: 'Chỉ Hội đồng Nhân sự (HR) mới có quyền xóa kỳ đánh giá' }, { status: 403 });
+    if (!session) {
+      return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
+    }
+    if (session.role !== 'HR') {
+      return NextResponse.json({ error: 'Chỉ hội đồng nhân sự (HR) mới có quyền xóa kỳ đánh giá' }, { status: 403 });
     }
 
     const { id } = await params;
-    const periodId = parseInt(id, 10);
-    if (isNaN(periodId)) {
+    const periodId = parsePositiveInt(id);
+    if (!periodId) {
       return NextResponse.json({ error: 'Mã kỳ đánh giá không hợp lệ' }, { status: 400 });
     }
 
-    const [formCount, goalCount] = await Promise.all([
+    const [existingPeriod, formCount, goalCount] = await Promise.all([
+      prisma.appraisalPeriod.findUnique({ where: { id: periodId }, select: { status: true } }),
       prisma.evaluationForm.count({ where: { periodId } }),
       prisma.employeeGoal.count({ where: { periodId } }),
     ]);
+
+    if (!existingPeriod) {
+      return NextResponse.json({ error: 'Không tìm thấy kỳ đánh giá' }, { status: 404 });
+    }
+    if (existingPeriod.status === 'CLOSED') {
+      return NextResponse.json(
+        { error: 'Kỳ đánh giá đã khóa dữ liệu chỉ đọc (Read-only), không thể xóa!' },
+        { status: 403 }
+      );
+    }
 
     if (formCount > 0) {
       return NextResponse.json(
