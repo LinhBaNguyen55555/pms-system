@@ -5585,7 +5585,7 @@ export default function PMSDashboard() {
             label="Tên phòng ban (*)"
             rules={[{ required: true, message: 'Vui lòng nhập tên phòng ban!' }]}
           >
-            <Input placeholder="VD: Phòng Công nghệ & Kỹ thuật phần mềm..." />
+            <Input placeholder="VD: Phòng công nghệ & Kỹ thuật phần mềm..." />
           </Form.Item>
         </Form>
       </Modal>
