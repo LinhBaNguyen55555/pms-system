@@ -31,6 +31,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { GoalCatalogItem, GoalLockState, TeamGoalGroup } from './types';
+import { formatDateInputVN, formatDateVN } from '@/components/evaluations/types';
 
 interface PeriodOption {
   id: number;
@@ -178,8 +179,8 @@ export default function GoalCatalogSection({
     const matched = periods.find((p) => p.id === (activePeriod?.id ?? selectedPeriodId));
     const endDate = matched?.endDate || activePeriod?.endDate;
     return endDate
-      ? new Date(endDate).toISOString().slice(0, 10)
-      : new Date().toISOString().slice(0, 10);
+      ? formatDateInputVN(endDate)
+      : formatDateInputVN(new Date());
   }, [periods, activePeriod, selectedPeriodId]);
 
   const filteredItems = useMemo(() => {
@@ -311,7 +312,7 @@ export default function GoalCatalogSection({
       expectedOutput: item.expectedOutput,
       description: item.description || '',
       suggestedWeight: item.suggestedWeight,
-      defaultDueDate: new Date(item.defaultDueDate).toISOString().slice(0, 10),
+      defaultDueDate: formatDateInputVN(item.defaultDueDate),
     });
   };
 
@@ -513,7 +514,7 @@ export default function GoalCatalogSection({
       align: 'center',
       render: (val: string) => (
         <span className="text-xs text-slate-700 tabular-nums">
-          {new Date(val).toLocaleDateString('vi-VN')}
+          {formatDateVN(val)}
         </span>
       ),
     },

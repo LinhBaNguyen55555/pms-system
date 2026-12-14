@@ -179,6 +179,8 @@ export default function CouncilReviewSection({
   const [finalizeModalOpen, setFinalizeModalOpen] = useState(false);
   const [pendingRewardAction, setPendingRewardAction] = useState<'APPROVE_ALL' | 'KEEP' | 'REJECT_ALL'>('APPROVE_ALL');
   const [confirmOverQuota, setConfirmOverQuota] = useState(false);
+  const [confirmIncomplete, setConfirmIncomplete] = useState(false);
+  const [periodPendingAppeals, setPeriodPendingAppeals] = useState(0);
   const [finalizingPeriod, setFinalizingPeriod] = useState(false);
 
   const fetchCouncilForms = useCallback(async () => {
@@ -247,6 +249,25 @@ export default function CouncilReviewSection({
       ignore = true;
     };
   }, []);
+
+  useEffect(() => {
+    let ignore = false;
+    const pid = activePeriodInfo?.id ?? selectedPeriodId;
+    if (!pid) return;
+    fetch(`/api/evaluations/feedbacks?periodId=${pid}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!ignore && data?.counts) {
+          setPeriodPendingAppeals(data.counts.pending || 0);
+        }
+      })
+      .catch(() => {
+        // Silent background period appeal count fetch
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [activePeriodInfo?.id, selectedPeriodId, allForms]);
 
   const effectivePeriod = activePeriodInfo || periods.find((p) => p.id === selectedPeriodId) || null;
   const isPeriodClosed = effectivePeriod?.status === 'CLOSED';
@@ -534,6 +555,14 @@ export default function CouncilReviewSection({
   const handleFinalizePeriod = async () => {
     const targetPid = effectivePeriod?.id;
     if (!targetPid) return;
+    if (periodPendingAppeals > 0) {
+      message.warning(`Còn ${periodPendingAppeals} yêu cầu phúc khảo đang chờ xử lý, chưa thể đóng kỳ!`);
+      return;
+    }
+    if (incompleteForFinalizeCount > 0 && !confirmIncomplete) {
+      message.warning(`Vui lòng xác nhận ngoại lệ chốt sớm với ${incompleteForFinalizeCount} phiếu chưa hoàn tất!`);
+      return;
+    }
     if (analytics.overQuotaDepartments.length > 0 && !confirmOverQuota) {
       message.warning('Vui lòng cân chỉnh hết phòng vượt hạn mức loại A hoặc tick xác nhận ngoại lệ!');
       return;
@@ -548,6 +577,7 @@ export default function CouncilReviewSection({
           periodId: targetPid,
           pendingRewardAction,
           allowOverQuota: confirmOverQuota,
+          allowIncomplete: confirmIncomplete,
         }),
       });
       const data = await res.json();
@@ -587,6 +617,13 @@ export default function CouncilReviewSection({
       ).length,
     [allForms]
   );
+
+  const incompleteForFinalizeCount = allForms.filter(
+    (f) =>
+      f.status !== 'COMPLETED' &&
+      f.status !== 'MANAGER_REVIEWED' &&
+      !((f.employee.managerId === null || isHeadRecord(f)) && f.status === 'SELF_SUBMITTED')
+  ).length;
 
   const columns: ColumnsType<EvaluationFormRecord> = [
     {
@@ -818,7 +855,8 @@ export default function CouncilReviewSection({
     {
       title: 'Thao tác',
       key: 'action',
-      width: inlineCalibrate ? 180 : 145,
+      width: inlineCalibrate ? 175 : 142,
+      fixed: 'right',
       align: 'center',
       render: (_, record) => {
         const hasDraft = Boolean(inlineEdits[record.id]);
@@ -960,7 +998,8 @@ export default function CouncilReviewSection({
     {
       title: 'Thao tác',
       key: 'action',
-      width: 170,
+      width: 165,
+      fixed: 'right',
       align: 'center',
       render: (_: unknown, record) => (
         <Button
@@ -1074,7 +1113,8 @@ export default function CouncilReviewSection({
     {
       title: 'Thao tác',
       key: 'action',
-      width: 148,
+      width: 145,
+      fixed: 'right',
       align: 'center',
       render: (_: unknown, r) =>
         isPeriodClosed ? (
@@ -1207,7 +1247,7 @@ export default function CouncilReviewSection({
   ];
 
   return (
-    <div className="glass-card p-6 rounded-2xl space-y-5">
+    <div className="glass-card p-4 2xl:p-6 rounded-2xl space-y-5">
       {/* Global Period Header & Executive Actions (Export Excel + Finalize Whole Period) */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200/80">
         <div>
@@ -1260,6 +1300,7 @@ export default function CouncilReviewSection({
               icon={<Lock className="w-3.5 h-3.5" />}
               onClick={() => {
                 setConfirmOverQuota(false);
+                setConfirmIncomplete(false);
                 setPendingRewardAction('APPROVE_ALL');
                 setFinalizeModalOpen(true);
               }}
@@ -1883,7 +1924,13 @@ export default function CouncilReviewSection({
         confirmLoading={finalizingPeriod}
         okText="Xác nhận chốt sổ & Đóng kỳ"
         cancelText="Quay lại rà soát"
-        okButtonProps={{ danger: analytics.overQuotaDepartments.length > 0 }}
+        okButtonProps={{
+          danger: analytics.overQuotaDepartments.length > 0 || incompleteForFinalizeCount > 0,
+          disabled:
+            periodPendingAppeals > 0 ||
+            (incompleteForFinalizeCount > 0 && !confirmIncomplete) ||
+            (analytics.overQuotaDepartments.length > 0 && !confirmOverQuota),
+        }}
         width={680}
         destroyOnHidden
       >
@@ -1914,11 +1961,43 @@ export default function CouncilReviewSection({
               <div className="p-2 rounded-lg bg-white border border-slate-200 text-center">
                 <div className="text-[11px] text-slate-500">Chưa hoàn tất</div>
                 <div className="font-black text-slate-700 tabular-nums text-sm">
-                  {summary.notStarted + summary.selfSubmitted}
+                  {incompleteForFinalizeCount}
                 </div>
               </div>
             </div>
           </div>
+
+          {periodPendingAppeals > 0 && (
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-1">
+              <div className="text-xs font-bold text-rose-900 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                Không thể đóng kỳ: còn {periodPendingAppeals} yêu cầu phúc khảo đang chờ xử lý (PENDING)!
+              </div>
+              <div className="text-xs text-rose-800">
+                Vui lòng chuyển sang tab &quot;Phúc khảo &amp; Khiếu nại&quot; để kết luận toàn bộ khiếu nại trước khi chốt sổ.
+              </div>
+            </div>
+          )}
+
+          {incompleteForFinalizeCount > 0 && (
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+              <div className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                Lưu ý: còn {incompleteForFinalizeCount} phiếu chưa hoàn tất quy trình đánh giá!
+              </div>
+              <div className="text-xs text-amber-900">
+                Các phiếu chưa tự chấm / lưu nháp / chờ quản lý chấm sẽ giữ nguyên hiện trạng và bị khóa chỉ đọc khi kỳ đóng.
+              </div>
+              <Checkbox
+                checked={confirmIncomplete}
+                onChange={(e) => setConfirmIncomplete(e.target.checked)}
+              >
+                <span className="text-xs font-semibold text-amber-950">
+                  Tôi xác nhận ngoại lệ chốt sớm kỳ đánh giá dù còn {incompleteForFinalizeCount} phiếu chưa hoàn tất
+                </span>
+              </Checkbox>
+            </div>
+          )}
 
           {analytics.overQuotaDepartments.length > 0 && (
             <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-2">

@@ -22,6 +22,7 @@ import {
   InputNumber,
   Divider,
   Switch,
+  Radio,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { UploadFile } from 'antd/es/upload/interface';
@@ -37,10 +38,13 @@ import AuditLogAndBackupWorkspace from '@/components/evaluations/AuditLogAndBack
 import EmployeeGoalPanel from '@/components/goals/EmployeeGoalPanel';
 import ManagerGoalReviewWorkspace from '@/components/goals/ManagerGoalReviewWorkspace';
 import GoalCatalogSection from '@/components/goals/GoalCatalogSection';
-import type {
-  EvaluationFormRecord,
-  GradingScaleItem,
-  NotificationItem,
+import FloatingRoleNav, { type RoleNavTabItem } from '@/components/FloatingRoleNav';
+import {
+  formatDateInputVN,
+  formatDateVN,
+  type EvaluationFormRecord,
+  type GradingScaleItem,
+  type NotificationItem,
 } from '@/components/evaluations/types';
 import {
   Users,
@@ -487,7 +491,7 @@ function ConstellationBackground() {
 }
 
 export default function PMSDashboard() {
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
 
   // Session & View State
   const [session, setSession] = useState<UserSession | null>(null);
@@ -618,6 +622,13 @@ export default function PMSDashboard() {
   const [periodSearchText, setPeriodSearchText] = useState('');
   const [periodStatusFilter, setPeriodStatusFilter] = useState<string>('ALL');
   const [hrCatalogModalOpen, setHrCatalogModalOpen] = useState(false);
+  const [publishFallbackModal, setPublishFallbackModal] = useState<{
+    periodId: number;
+    missingPositions: Array<{ positionId: number; positionName: string; employeeCount: number }>;
+    availableTemplates: Array<{ id: number; name: string; positionId: number }>;
+  } | null>(null);
+  const [publishFallbackMode, setPublishFallbackMode] = useState<'FALLBACK' | 'SKIP'>('FALLBACK');
+  const [selectedFallbackTemplateId, setSelectedFallbackTemplateId] = useState<number | null>(null);
 
   // Login Form State
   const [loginForm] = Form.useForm();
@@ -1782,11 +1793,11 @@ export default function PMSDashboard() {
       setEditingPeriod(period);
       periodForm.setFieldsValue({
         name: period.name,
-        startDate: period.startDate.slice(0, 10),
-        goalDeadline: period.goalDeadline ? period.goalDeadline.slice(0, 10) : '',
-        selfReviewDeadline: period.selfReviewDeadline.slice(0, 10),
-        managerReviewDeadline: period.managerReviewDeadline.slice(0, 10),
-        endDate: period.endDate.slice(0, 10),
+        startDate: formatDateInputVN(period.startDate),
+        goalDeadline: period.goalDeadline ? formatDateInputVN(period.goalDeadline) : '',
+        selfReviewDeadline: formatDateInputVN(period.selfReviewDeadline),
+        managerReviewDeadline: formatDateInputVN(period.managerReviewDeadline),
+        endDate: formatDateInputVN(period.endDate),
         status: period.status,
       });
     } else {
@@ -1888,14 +1899,14 @@ export default function PMSDashboard() {
   const handleSavePeriod = async () => {
     try {
       const values = await periodForm.validateFields();
-      const start = new Date(values.startDate);
+      const start = new Date(`${values.startDate}T00:00:00.000+07:00`);
       const goalDeadlineVal =
         values.goalDeadline && String(values.goalDeadline).trim() !== ''
-          ? new Date(values.goalDeadline)
+          ? new Date(`${values.goalDeadline}T23:59:59.999+07:00`)
           : null;
-      const selfDeadline = new Date(values.selfReviewDeadline);
-      const mgrDeadline = new Date(values.managerReviewDeadline);
-      const end = new Date(values.endDate);
+      const selfDeadline = new Date(`${values.selfReviewDeadline}T23:59:59.999+07:00`);
+      const mgrDeadline = new Date(`${values.managerReviewDeadline}T23:59:59.999+07:00`);
+      const end = new Date(`${values.endDate}T23:59:59.999+07:00`);
 
       // Business Rule Validation
       if (start >= selfDeadline) {
@@ -1955,37 +1966,34 @@ export default function PMSDashboard() {
     }
   };
 
-  const handlePublishForms = async (periodId: number) => {
+  const handlePublishForms = async (
+    periodId: number,
+    options?: { fallbackTemplateId?: number; missingPolicy?: 'SKIP' }
+  ) => {
     setPublishingForms(true);
     try {
-      const res = await fetch(`/api/periods/${periodId}/publish-forms`, { method: 'POST' });
+      const res = await fetch(`/api/periods/${periodId}/publish-forms`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(options || {}),
+      });
       const data = await res.json();
       if (res.ok) {
         confetti({ particleCount: 100, spread: 80, origin: { y: 0.6 } });
         message.success(data.message || 'Đã phát hành phiếu đánh giá tự động thành công!');
-        const missing = data.summary?.missingTemplatePositions;
-        if (Array.isArray(missing) && missing.length > 0) {
-          modal.warning({
-            title: 'Cảnh báo chức danh chưa có mẫu phiếu riêng',
-            content: (
-              <div className="space-y-2 text-xs text-slate-700 mt-2">
-                <p>
-                  Các chức danh sau chưa được thiết lập mẫu phiếu riêng nên hệ thống tạm dùng mẫu{' '}
-                  <strong>{data.summary?.fallbackTemplateName}</strong>:
-                </p>
-                <ul className="list-disc pl-4 space-y-1">
-                  {missing.map((m: { positionId: number; positionName: string; employeeCount: number }) => (
-                    <li key={m.positionId}>
-                      <strong>{m.positionName}</strong> ({m.employeeCount} nhân sự)
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ),
-          });
-        }
+        setPublishFallbackModal(null);
         void refreshResource('periods');
         fetchProgressData(periodId);
+      } else if (data.requiresFallbackConfirmation) {
+        const templatesList: Array<{ id: number; name: string; positionId: number }> =
+          Array.isArray(data.availableTemplates) ? data.availableTemplates : [];
+        setPublishFallbackMode('FALLBACK');
+        setSelectedFallbackTemplateId(templatesList[0]?.id ?? null);
+        setPublishFallbackModal({
+          periodId,
+          missingPositions: data.missingTemplatePositions || [],
+          availableTemplates: templatesList,
+        });
       } else {
         message.error(data.error || 'Lỗi phát hành phiếu đánh giá');
       }
@@ -2208,7 +2216,7 @@ export default function PMSDashboard() {
       title: 'Mã NV',
       dataIndex: 'code',
       key: 'code',
-      width: 92,
+      width: 86,
       align: 'center',
       render: (code: string) => (
         <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-md text-[13px] tabular-nums font-bold bg-blue-50 text-blue-700 border border-blue-200/80 shadow-2xs whitespace-nowrap">
@@ -2220,7 +2228,7 @@ export default function PMSDashboard() {
       title: <div className="text-center w-full">Họ và tên</div>,
       dataIndex: 'fullName',
       key: 'fullName',
-      width: 245,
+      width: 220,
       onHeaderCell: () => ({
         style: { textAlign: 'center' },
       }),
@@ -2263,7 +2271,7 @@ export default function PMSDashboard() {
       title: <div className="text-center w-full">Phòng ban</div>,
       dataIndex: ['department', 'name'],
       key: 'department',
-      width: 255,
+      width: 210,
       onHeaderCell: () => ({
         style: { textAlign: 'center' },
       }),
@@ -2287,7 +2295,7 @@ export default function PMSDashboard() {
       title: 'Chức danh',
       dataIndex: ['position', 'name'],
       key: 'position',
-      width: 215,
+      width: 172,
       align: 'center',
       render: (posName: string) => (
         <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-lg text-[13px] font-medium bg-slate-100 text-slate-700 border border-slate-200/90 whitespace-nowrap text-center">
@@ -2299,7 +2307,7 @@ export default function PMSDashboard() {
       title: 'Quản lý trực tiếp',
       dataIndex: 'manager',
       key: 'manager',
-      width: 175,
+      width: 165,
       align: 'center',
       render: (manager: Employee['manager'], record: Employee) => {
         if (!manager) {
@@ -2327,7 +2335,7 @@ export default function PMSDashboard() {
       title: 'Vai trò',
       dataIndex: 'role',
       key: 'role',
-      width: 118,
+      width: 112,
       align: 'center',
       render: (role: string) => {
         const isHr = role === 'HR';
@@ -2372,7 +2380,8 @@ export default function PMSDashboard() {
     {
       title: 'Thao tác',
       key: 'action',
-      width: 135,
+      width: 158,
+      fixed: 'right',
       align: 'center',
       render: (_: unknown, record: Employee) => (
         <Space size={2}>
@@ -2561,6 +2570,77 @@ export default function PMSDashboard() {
     },
   ];
 
+  const navAnchorRef = useRef<HTMLDivElement | null>(null);
+  const employeeTabs = useMemo<RoleNavTabItem[]>(
+    () => [
+      { key: 'current', label: 'Hồ sơ & Đánh giá kỳ hiện tại', icon: FileSpreadsheet },
+      { key: 'history', label: 'Lịch sử đánh giá & Khiếu nại', icon: HistoryIcon },
+    ],
+    []
+  );
+  const managerTabs = useMemo<RoleNavTabItem[]>(
+    () => [
+      { key: 'evaluations', label: 'Chấm điểm & Đãi ngộ đội ngũ', icon: ClipboardCheck },
+      { key: 'goals', label: 'Phê duyệt KPI đầu kỳ', icon: Target },
+      { key: 'subordinates', label: 'Nhân sự trực thuộc', icon: Users },
+      {
+        key: 'self_eval',
+        label: myEvaluation?.form ? 'Tự đánh giá & Lịch sử cá nhân' : 'Lịch sử đánh giá cá nhân',
+        icon: FileSpreadsheet,
+      },
+    ],
+    [myEvaluation?.form]
+  );
+  const hrTabs = useMemo<RoleNavTabItem[]>(
+    () => [
+      { key: 'employees', label: 'Quản lý nhân sự', icon: Users, count: employees.length },
+      { key: 'departments', label: 'Cơ cấu phòng ban', icon: Building2, count: departments.length },
+      { key: 'positions', label: 'Chức danh công việc', icon: Briefcase, count: positions.length },
+      { key: 'criteria', label: 'Kho tiêu chí Rubric', icon: Target, count: criteria.length },
+      { key: 'templates', label: 'Mẫu phiếu đánh giá', icon: FileSpreadsheet, count: templates.length },
+      { key: 'grading_scales', label: 'Thang điểm xếp loại', icon: Award, count: gradingScales.length },
+      { key: 'periods', label: 'Kỳ đánh giá & Đợt chấm', icon: Calendar, count: periods.length },
+      { key: 'progress_dashboard', label: 'Giám sát tiến độ nộp bài', icon: BarChart3, count: null },
+      { key: 'council_review', label: 'Hội đồng chốt kết quả', icon: ShieldCheck, count: null },
+      { key: 'audit_backup', label: 'Nhật ký kiểm toán & Sao lưu', icon: HistoryIcon, count: null },
+      { key: 'org_chart', label: 'Sơ đồ phân cấp', icon: GitFork, count: null },
+    ],
+    [
+      employees.length,
+      departments.length,
+      positions.length,
+      criteria.length,
+      templates.length,
+      gradingScales.length,
+      periods.length,
+    ]
+  );
+
+  const floatingNavConfig = useMemo(() => {
+    if (session?.role === 'HR') {
+      return {
+        tabs: hrTabs,
+        activeKey: activeTab,
+        onSelect: (key: string) => setActiveTab(key as typeof activeTab),
+      };
+    }
+    if (session?.role === 'MANAGER') {
+      return {
+        tabs: managerTabs,
+        activeKey: managerViewTab,
+        onSelect: (key: string) => setManagerViewTab(key as typeof managerViewTab),
+      };
+    }
+    if (session?.role === 'EMPLOYEE') {
+      return {
+        tabs: employeeTabs,
+        activeKey: employeeViewTab,
+        onSelect: (key: string) => setEmployeeViewTab(key as typeof employeeViewTab),
+      };
+    }
+    return { tabs: [] as RoleNavTabItem[], activeKey: '', onSelect: () => {} };
+  }, [session?.role, hrTabs, activeTab, managerTabs, managerViewTab, employeeTabs, employeeViewTab]);
+
   // ==========================================
   // RENDER: CINEMATIC SPLIT LOGIN SCREEN
   // ==========================================
@@ -2722,50 +2802,50 @@ export default function PMSDashboard() {
       <div className="fixed top-0 left-1/2 -translate-x-1/2 w-full max-w-[1440px] h-64 bg-gradient-to-b from-blue-100/40 via-indigo-50/20 to-transparent blur-2xl pointer-events-none" />
 
       {/* ================= HEADER ================= */}
-      <header className="sticky top-0 z-40 glass-panel border-b border-slate-200/80 px-6 h-[68px] flex items-center justify-between shadow-xs">
-        <div className="flex items-center gap-6">
-          <div className="flex items-center gap-3">
-            <div className="relative flex items-center justify-center">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-indigo-500 flex items-center justify-center text-white font-bold text-lg shadow-md shadow-indigo-500/25 ring-1 ring-white/40">
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-xl border-b border-slate-200/80 px-3 sm:px-4 xl:px-6 h-[68px] flex items-center justify-between gap-2 xl:gap-4 shadow-xs">
+        <div className="flex items-center gap-3 xl:gap-5 min-w-0">
+          <div className="flex items-center gap-2.5 xl:gap-3 shrink-0">
+            <div className="relative flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 xl:w-10 xl:h-10 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-indigo-500 flex items-center justify-center text-white font-bold text-lg shadow-md shadow-indigo-500/25 ring-1 ring-white/40">
                 <Sparkles className="w-5 h-5 text-white" />
               </div>
               <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 border-2 border-white rounded-full shadow-xs" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-extrabold text-slate-900 text-[15px] tracking-tight">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 xl:gap-2">
+                <span className="font-extrabold text-slate-900 text-[14px] xl:text-[15px] tracking-tight whitespace-nowrap">
                   PMS ENTERPRISE
                 </span>
-                <span className="text-[11px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/70">
+                <span className="text-[10.5px] xl:text-[11px] font-bold tracking-wider uppercase px-1.5 xl:px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/70 whitespace-nowrap shrink-0">
                   PRO EDITION
                 </span>
               </div>
-              <div className="text-xs text-slate-500 font-medium">
+              <div className="hidden sm:block text-[11px] xl:text-xs text-slate-500 font-medium whitespace-nowrap">
                 Hệ thống quản lý đánh giá xếp loại nhân viên
               </div>
             </div>
           </div>
 
-          <div className="hidden lg:flex items-center">
+          <div className="hidden lg:flex items-center shrink-0">
             <Tooltip title={currentActivePeriod?.name || 'Kỳ đánh giá Quý 4 / 2026'}>
               <div
                 onClick={() => {
                   if (session.role === 'HR') setActiveTab('periods');
                 }}
-                className={`flex items-center gap-3 px-3.5 py-1.5 rounded-xl bg-slate-50/90 border border-slate-200/80 shadow-2xs backdrop-blur-xs ${
+                className={`flex items-center gap-2 xl:gap-2.5 px-2.5 xl:px-3.5 py-1.5 rounded-xl bg-slate-50/90 border border-slate-200/80 shadow-2xs whitespace-nowrap shrink-0 ${
                   session.role === 'HR' ? 'cursor-pointer hover:bg-indigo-50/50 hover:border-indigo-200 transition-colors' : ''
                 }`}
               >
-                <div className="flex items-center gap-2 text-[13px] text-slate-600 font-medium">
-                  <Calendar className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>Kỳ đánh giá:</span>
-                  <span className="font-bold text-slate-900 bg-white px-2 py-0.5 rounded-md border border-slate-200/80 shadow-2xs">
+                <div className="flex items-center gap-1.5 xl:gap-2 text-[12.5px] xl:text-[13px] text-slate-600 font-medium whitespace-nowrap">
+                  <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                  <span className="hidden xl:inline whitespace-nowrap">Kỳ đánh giá:</span>
+                  <span className="font-bold text-slate-900 bg-white px-2 py-0.5 rounded-md border border-slate-200/80 shadow-2xs whitespace-nowrap tabular-nums">
                     {activePeriodShortName}
                   </span>
                 </div>
-                <div className="w-px h-3.5 bg-slate-200" />
-                <div className="flex items-center gap-1.5">
-                  <span className="relative flex h-2 w-2">
+                <div className="w-px h-3.5 bg-slate-200 shrink-0" />
+                <div className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="relative flex h-2 w-2 shrink-0">
                     <span
                       className={`animate-ping absolute inline-flex h-full w-full rounded-full ${
                         currentActivePeriod?.status === 'OPEN' ? 'bg-emerald-400' : 'bg-slate-400'
@@ -2778,11 +2858,17 @@ export default function PMSDashboard() {
                     ></span>
                   </span>
                   <span
-                    className={`text-[13px] font-semibold ${
+                    className={`text-[12.5px] xl:text-[13px] font-semibold whitespace-nowrap ${
                       currentActivePeriod?.status === 'OPEN' ? 'text-emerald-700' : 'text-slate-600'
                     }`}
                   >
-                    {currentActivePeriod?.status === 'OPEN' ? 'Đang diễn ra (Active)' : 'Đã kết thúc'}
+                    {currentActivePeriod?.status === 'OPEN' ? (
+                      <>
+                        Đang diễn ra<span className="hidden xl:inline"> (Active)</span>
+                      </>
+                    ) : (
+                      'Đã kết thúc'
+                    )}
                   </span>
                 </div>
               </div>
@@ -2791,11 +2877,11 @@ export default function PMSDashboard() {
         </div>
 
         {/* User Profile & Actions */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-3 px-3 py-1.5 rounded-xl bg-white/80 border border-slate-200/80 shadow-2xs">
+        <div className="flex items-center gap-2 xl:gap-3 min-w-0 shrink-0">
+          <div className="flex items-center gap-2.5 xl:gap-3 px-2.5 xl:px-3 py-1.5 rounded-xl bg-white/90 border border-slate-200/80 shadow-2xs min-w-0">
             <Avatar
               size={36}
-              className={`font-bold text-xs shadow-xs ring-2 ${
+              className={`font-bold text-xs shadow-xs ring-2 shrink-0 ${
                 session.role === 'HR'
                   ? 'bg-gradient-to-tr from-indigo-600 to-purple-600 text-white ring-indigo-200'
                   : session.role === 'MANAGER'
@@ -2805,34 +2891,42 @@ export default function PMSDashboard() {
             >
               {session.fullName.charAt(0)}
             </Avatar>
-            <div className="text-left">
-              <div className="text-[13px] font-bold text-slate-900 leading-tight flex items-center gap-1.5">
+            <div className="text-left min-w-0 max-w-[185px] lg:max-w-[215px] xl:max-w-[300px] 2xl:max-w-[380px]">
+              <div className="text-[13px] font-bold text-slate-900 leading-tight truncate whitespace-nowrap">
                 {session.fullName}
               </div>
-              <div className="mt-0.5 flex items-center gap-1.5">
+              <div className="mt-0.5 flex items-center">
                 {session.role === 'HR' && (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/70">
-                    <ShieldCheck className="w-3 h-3 text-indigo-600" />
-                    Hội đồng nhân sự & Đánh giá
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/70 max-w-full whitespace-nowrap">
+                    <ShieldCheck className="w-3 h-3 text-indigo-600 shrink-0" />
+                    <span className="truncate">Hội đồng nhân sự & Đánh giá</span>
                   </span>
                 )}
                 {session.role === 'MANAGER' && (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/70">
-                    <Crown className="w-3 h-3 text-blue-600" />
-                    Trưởng bộ phận {session.department?.name ? `• ${session.department.name}` : ''}
-                  </span>
+                  <Tooltip title={session.department?.name ? `Trưởng bộ phận • ${session.department.name}` : 'Trưởng bộ phận'}>
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/70 max-w-full whitespace-nowrap">
+                      <Crown className="w-3 h-3 text-blue-600 shrink-0" />
+                      <span className="truncate">
+                        Trưởng bộ phận {session.department?.name ? `• ${session.department.name}` : ''}
+                      </span>
+                    </span>
+                  </Tooltip>
                 )}
                 {session.role === 'EMPLOYEE' && (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/70">
-                    <UserCheck className="w-3 h-3 text-emerald-600" />
-                    Nhân viên {session.department?.name ? `• ${session.department.name}` : ''}
-                  </span>
+                  <Tooltip title={session.department?.name ? `Nhân viên • ${session.department.name}` : 'Nhân viên'}>
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/70 max-w-full whitespace-nowrap">
+                      <UserCheck className="w-3 h-3 text-emerald-600 shrink-0" />
+                      <span className="truncate">
+                        Nhân viên {session.department?.name ? `• ${session.department.name}` : ''}
+                      </span>
+                    </span>
+                  </Tooltip>
                 )}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 pl-2 border-l border-slate-200">
+          <div className="flex items-center gap-1 pl-1.5 xl:pl-2 border-l border-slate-200 shrink-0">
             <Tooltip title="Đổi mật khẩu tài khoản">
               <Button
                 type="text"
@@ -2862,8 +2956,15 @@ export default function PMSDashboard() {
         </div>
       </header>
 
+      <FloatingRoleNav
+        tabs={floatingNavConfig.tabs}
+        activeKey={floatingNavConfig.activeKey}
+        onSelect={floatingNavConfig.onSelect}
+        anchorRef={navAnchorRef}
+      />
+
       {/* ================= MAIN CONTENT ================= */}
-      <main className="p-6 max-w-[1440px] mx-auto space-y-6">
+      <main className="p-3 sm:p-4 2xl:p-6 max-w-[1440px] mx-auto space-y-5 xl:space-y-6">
         <NotificationPanel
           notifications={notifications}
           unreadCount={unreadNotifCount}
@@ -2881,12 +2982,9 @@ export default function PMSDashboard() {
             className="space-y-6"
           >
             {/* Sub-tab Switcher for Employee Workspace (Current vs History & Appeals) */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div ref={navAnchorRef} className="flex flex-wrap items-center justify-between gap-3 scroll-mt-[84px]">
               <div className="inline-flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 rounded-2xl w-fit">
-                {[
-                  { key: 'current', label: 'Hồ sơ & Đánh giá kỳ hiện tại', icon: FileSpreadsheet },
-                  { key: 'history', label: 'Lịch sử đánh giá & Khiếu nại', icon: HistoryIcon },
-                ].map((tab) => {
+                {employeeTabs.map((tab) => {
                   const active = employeeViewTab === tab.key;
                   const IconComp = tab.icon;
                   return (
@@ -3039,7 +3137,7 @@ export default function PMSDashboard() {
                   <div className="p-3 bg-white/80 rounded-xl border border-slate-200">
                     <span className="text-slate-500 block mb-0.5">Mở kỳ đánh giá:</span>
                     <span className="tabular-nums font-semibold text-slate-800 text-[13px]">
-                      {new Date(myEvaluation.form.period.startDate).toLocaleDateString('vi-VN')}
+                      {formatDateVN(myEvaluation.form.period.startDate)}
                     </span>
                   </div>
 
@@ -3054,7 +3152,7 @@ export default function PMSDashboard() {
                       Hạn chót nhân viên tự đánh giá:
                     </span>
                     <span className="tabular-nums font-black text-sm">
-                      {new Date(myEvaluation.form.period.selfReviewDeadline).toLocaleDateString('vi-VN')}
+                      {formatDateVN(myEvaluation.form.period.selfReviewDeadline)}
                     </span>
                     <div className="text-[11.5px] mt-1 font-medium">
                       {myEvaluation.isSelfReviewLocked
@@ -3066,7 +3164,7 @@ export default function PMSDashboard() {
                   <div className="p-3 bg-white/80 rounded-xl border border-slate-200">
                     <span className="text-slate-500 block mb-0.5">Hạn chót trưởng phòng duyệt:</span>
                     <span className="tabular-nums font-semibold text-slate-800 text-[13px]">
-                      {new Date(myEvaluation.form.period.managerReviewDeadline).toLocaleDateString('vi-VN')}
+                      {formatDateVN(myEvaluation.form.period.managerReviewDeadline)}
                     </span>
                   </div>
                 </div>
@@ -3110,8 +3208,8 @@ export default function PMSDashboard() {
               />
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <motion.div whileHover={{ y: -2 }} className="glass-card p-6 rounded-2xl border-amber-200/80 bg-gradient-to-br from-white to-amber-50/40">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 xl:gap-5">
+              <motion.div whileHover={{ y: -2 }} className="glass-card p-4 2xl:p-6 rounded-2xl border-amber-200/80 bg-gradient-to-br from-white to-amber-50/40">
                 <div className="flex items-center gap-2 text-amber-700 font-bold text-sm mb-3">
                   <Crown className="w-4 h-4 text-amber-500" />
                   Người quản lý trực tiếp (managerId)
@@ -3120,19 +3218,19 @@ export default function PMSDashboard() {
                   Trưởng bộ phận dưới đây là người có thẩm quyền phê duyệt bảng đăng ký mục tiêu KPI đầu kỳ và chấm điểm đối chiếu cuối kỳ cho bạn:
                 </p>
                 {session.manager ? (
-                  <div className="p-4 bg-white/80 rounded-xl border border-amber-200 flex flex-wrap items-center justify-between shadow-xs gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="font-bold text-slate-800 text-base truncate">
+                  <div className="p-3.5 xl:p-4 bg-white/80 rounded-xl border border-amber-200 flex flex-col gap-2 shadow-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                      <div className="font-bold text-slate-800 text-base leading-snug">
                         {session.manager.fullName}
                       </div>
-                      <div className="text-[12.5px] text-slate-600 tabular-nums mt-0.5 break-all">
-                        Mã: {session.manager.code}
-                        {session.manager.email ? ` • ${session.manager.email}` : ''}
-                      </div>
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300 whitespace-nowrap shrink-0">
+                        Cấp duyệt trực tiếp
+                      </span>
                     </div>
-                    <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300 whitespace-nowrap shrink-0">
-                      Cấp duyệt trực tiếp
-                    </span>
+                    <div className="text-[12.5px] text-slate-600 tabular-nums break-words">
+                      Mã: <span className="font-semibold text-slate-800">{session.manager.code}</span>
+                      {session.manager.email ? ` • ${session.manager.email}` : ''}
+                    </div>
                   </div>
                 ) : (
                   <div className="p-4 bg-white/80 rounded-xl border border-dashed border-amber-300 flex items-center justify-between shadow-xs gap-3">
@@ -3151,7 +3249,7 @@ export default function PMSDashboard() {
                 )}
               </motion.div>
 
-              <motion.div whileHover={{ y: -2 }} className="glass-card p-6 rounded-2xl border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/40">
+              <motion.div whileHover={{ y: -2 }} className="glass-card p-4 2xl:p-6 rounded-2xl border-indigo-200/80 bg-gradient-to-br from-white to-indigo-50/40">
                 <div className="flex items-center gap-2 text-indigo-700 font-bold text-sm mb-3">
                   <BookOpen className="w-4 h-4 text-indigo-600" />
                   Kho tiêu chí Rubric & Thang điểm
@@ -3169,7 +3267,7 @@ export default function PMSDashboard() {
                 </Button>
               </motion.div>
 
-              <motion.div whileHover={{ y: -2 }} className="glass-card p-6 rounded-2xl">
+              <motion.div whileHover={{ y: -2 }} className="glass-card p-4 2xl:p-6 rounded-2xl">
                 <div className="flex items-center gap-2 text-slate-800 font-bold text-sm mb-3">
                   <Lock className="w-4 h-4 text-blue-500" />
                   Bảo mật & Mật khẩu cá nhân
@@ -3260,18 +3358,9 @@ export default function PMSDashboard() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div ref={navAnchorRef} className="flex flex-wrap items-center justify-between gap-3 scroll-mt-[84px]">
               <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 rounded-2xl w-fit">
-                {[
-                  { key: 'evaluations', label: 'Chấm điểm & Đãi ngộ đội ngũ', icon: ClipboardCheck },
-                  { key: 'goals', label: 'Phê duyệt KPI đầu kỳ', icon: Target },
-                  { key: 'subordinates', label: 'Nhân sự trực thuộc', icon: Users },
-                  {
-                    key: 'self_eval',
-                    label: myEvaluation?.form ? 'Tự đánh giá & Lịch sử cá nhân' : 'Lịch sử đánh giá cá nhân',
-                    icon: FileSpreadsheet,
-                  },
-                ].map((tab) => {
+                {managerTabs.map((tab) => {
                   const active = managerViewTab === tab.key;
                   const IconComp = tab.icon;
                   return (
@@ -3360,7 +3449,7 @@ export default function PMSDashboard() {
             )}
 
             {managerViewTab === 'subordinates' && (
-              <div className="glass-card p-6 rounded-2xl">
+              <div className="glass-card p-4 2xl:p-6 rounded-2xl">
                 <div className="flex justify-between items-center mb-4">
                   <div>
                     <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
@@ -3554,20 +3643,8 @@ export default function PMSDashboard() {
             </div>
 
             {/* Modern Animated Navigation Tabs */}
-            <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 rounded-2xl w-fit">
-              {[
-                { key: 'employees', label: 'Quản lý nhân sự', icon: Users, count: employees.length },
-                { key: 'departments', label: 'Cơ cấu phòng ban', icon: Building2, count: departments.length },
-                { key: 'positions', label: 'Chức danh công việc', icon: Briefcase, count: positions.length },
-                { key: 'criteria', label: 'Kho tiêu chí Rubric', icon: Target, count: criteria.length },
-                { key: 'templates', label: 'Mẫu phiếu đánh giá', icon: FileSpreadsheet, count: templates.length },
-                { key: 'grading_scales', label: 'Thang điểm xếp loại', icon: Award, count: gradingScales.length },
-                { key: 'periods', label: 'Kỳ đánh giá & Đợt chấm', icon: Calendar, count: periods.length },
-                { key: 'progress_dashboard', label: 'Giám sát tiến độ nộp bài', icon: BarChart3, count: null },
-                { key: 'council_review', label: 'Hội đồng chốt kết quả', icon: ShieldCheck, count: null },
-                { key: 'audit_backup', label: 'Nhật ký kiểm toán & Sao lưu', icon: HistoryIcon, count: null },
-                { key: 'org_chart', label: 'Sơ đồ phân cấp', icon: GitFork, count: null },
-              ].map((tab) => {
+            <div ref={navAnchorRef} className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 rounded-2xl w-fit scroll-mt-[84px]">
+              {hrTabs.map((tab) => {
                 const active = activeTab === tab.key;
                 const IconComponent = tab.icon;
                 return (
@@ -3613,10 +3690,10 @@ export default function PMSDashboard() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -10 }}
                   transition={{ duration: 0.2 }}
-                  className="glass-card p-6 rounded-2xl space-y-4"
+                  className="glass-card p-4 2xl:p-6 rounded-2xl space-y-4"
                 >
-                  <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 bg-white/70 p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
-                    <div className="w-full lg:w-auto lg:flex-1 lg:min-w-[165px]">
+                  <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5 bg-white/70 p-3 xl:p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
+                    <div className="w-full sm:w-[220px] md:flex-1 xl:w-auto xl:flex-1 xl:min-w-[150px]">
                       <Input
                         size="middle"
                         placeholder="Tìm mã NV, tên, email"
@@ -3632,8 +3709,7 @@ export default function PMSDashboard() {
                       size="middle"
                       value={selectedDept}
                       onChange={setSelectedDept}
-                      style={{ width: 178 }}
-                      className="shrink-0"
+                      className="shrink-0 w-full sm:w-[156px] 2xl:w-[178px]"
                       options={[
                         { value: 'all', label: 'Tất cả phòng ban' },
                         ...departments.map((d) => ({
@@ -3647,8 +3723,7 @@ export default function PMSDashboard() {
                       size="middle"
                       value={selectedPos}
                       onChange={setSelectedPos}
-                      style={{ width: 180 }}
-                      className="shrink-0"
+                      className="shrink-0 w-full sm:w-[158px] 2xl:w-[180px]"
                       options={[
                         { value: 'all', label: 'Tất cả chức danh' },
                         ...positions.map((p) => ({
@@ -3662,8 +3737,7 @@ export default function PMSDashboard() {
                       size="middle"
                       value={employeeStatusFilter}
                       onChange={setEmployeeStatusFilter}
-                      style={{ width: 156 }}
-                      className="shrink-0"
+                      className="shrink-0 w-full sm:w-[142px] 2xl:w-[156px]"
                       options={[
                         { value: 'all', label: 'Mọi trạng thái' },
                         { value: 'active', label: 'Đang hoạt động' },
@@ -3729,7 +3803,7 @@ export default function PMSDashboard() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -10 }}
                   transition={{ duration: 0.2 }}
-                  className="glass-card p-6 rounded-2xl space-y-4"
+                  className="glass-card p-4 2xl:p-6 rounded-2xl space-y-4"
                 >
                   <div className="flex justify-between items-center mb-2">
                     <div>
@@ -4515,7 +4589,7 @@ export default function PMSDashboard() {
                             <div className="flex items-center gap-2">
                               <span className="text-slate-600 w-28">1. Ngày mở kỳ:</span>
                               <span className="tabular-nums font-semibold text-slate-800">
-                                {new Date(record.startDate).toLocaleDateString('vi-VN')}
+                                {formatDateVN(record.startDate)}
                               </span>
                             </div>
                             {record.goalDeadline && (
@@ -4528,7 +4602,7 @@ export default function PMSDashboard() {
                                       : 'bg-indigo-50 text-indigo-700'
                                   }`}
                                 >
-                                  {new Date(record.goalDeadline).toLocaleDateString('vi-VN')}
+                                  {formatDateVN(record.goalDeadline)}
                                 </span>
                               </div>
                             )}
@@ -4541,7 +4615,7 @@ export default function PMSDashboard() {
                                     : 'bg-emerald-50 text-emerald-700'
                                 }`}
                               >
-                                {new Date(record.selfReviewDeadline).toLocaleDateString('vi-VN')}
+                                {formatDateVN(record.selfReviewDeadline)}
                                 {record.isPastSelfDeadline ? ' (Đã khóa nộp)' : ' (Còn hạn)'}
                               </span>
                             </div>
@@ -4554,14 +4628,14 @@ export default function PMSDashboard() {
                                     : 'bg-blue-50 text-blue-700'
                                 }`}
                               >
-                                {new Date(record.managerReviewDeadline).toLocaleDateString('vi-VN')}
+                                {formatDateVN(record.managerReviewDeadline)}
                                 {record.isPastMgrDeadline ? ' (Đã khóa chấm)' : ' (Còn hạn)'}
                               </span>
                             </div>
                             <div className="flex items-center gap-2">
                               <span className="text-slate-600 w-28">4. Ngày kết thúc:</span>
                               <span className="tabular-nums font-semibold text-slate-800">
-                                {new Date(record.endDate).toLocaleDateString('vi-VN')}
+                                {formatDateVN(record.endDate)}
                               </span>
                             </div>
                           </div>
@@ -4854,7 +4928,7 @@ export default function PMSDashboard() {
                               Hạn chót nhân viên tự đánh giá
                             </div>
                             <div className="text-sm font-bold text-slate-800">
-                              {new Date(progressData.period.selfReviewDeadline).toLocaleDateString('vi-VN')}
+                              {formatDateVN(progressData.period.selfReviewDeadline)}
                             </div>
                           </div>
                         </div>
@@ -4893,7 +4967,7 @@ export default function PMSDashboard() {
                               Hạn chót trưởng bộ phận duyệt
                             </div>
                             <div className="text-sm font-bold text-slate-800">
-                              {new Date(progressData.period.managerReviewDeadline).toLocaleDateString('vi-VN')}
+                              {formatDateVN(progressData.period.managerReviewDeadline)}
                             </div>
                           </div>
                         </div>
@@ -5197,13 +5271,13 @@ export default function PMSDashboard() {
                         whileHover={{ y: -2 }}
                         className="glass-card p-5 rounded-2xl transition-all"
                       >
-                        <div className="flex justify-between items-center pb-3 border-b border-slate-100 mb-4">
-                          <div className="font-bold text-slate-900 text-base flex items-center gap-2">
-                            <Building2 className="w-4 h-4 text-indigo-600" />
-                            {dept.name}
-                            <span className="text-xs tabular-nums font-medium text-slate-500">({dept.code})</span>
+                        <div className="flex justify-between items-center gap-2 pb-3 border-b border-slate-100 mb-4">
+                          <div className="font-bold text-slate-900 text-base flex items-center gap-2 min-w-0">
+                            <Building2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                            <span className="leading-snug">{dept.name}</span>
+                            <span className="text-xs tabular-nums font-medium text-slate-500 whitespace-nowrap shrink-0">({dept.code})</span>
                           </div>
-                          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap shrink-0 tabular-nums">
                             {dept.totalEmployees} nhân sự
                           </span>
                         </div>
@@ -5211,19 +5285,19 @@ export default function PMSDashboard() {
                         {dept.heads.length > 0 ? (
                           dept.heads.map((head) => (
                             <div key={head.id} className="mb-4">
-                              <div className="p-3 bg-amber-50/80 border border-amber-200/80 rounded-xl mb-2 flex items-center justify-between">
-                                <div className="flex items-center gap-2.5">
-                                  <Crown className="w-5 h-5 text-amber-600" />
-                                  <div>
-                                    <div className="font-bold text-amber-950 text-sm">
+                              <div className="p-3 bg-amber-50/80 border border-amber-200/80 rounded-xl mb-2 flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                  <Crown className="w-5 h-5 text-amber-600 shrink-0" />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-bold text-amber-950 text-sm truncate">
                                       {head.fullName}
                                     </div>
-                                    <div className="text-xs text-amber-700 font-normal">
+                                    <div className="text-xs text-amber-700 font-normal break-words">
                                       {head.position} • {head.email}
                                     </div>
                                   </div>
                                 </div>
-                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-200 text-amber-900">
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-200 text-amber-900 whitespace-nowrap shrink-0">
                                   Trưởng bộ phận
                                 </span>
                               </div>
@@ -5346,7 +5420,7 @@ export default function PMSDashboard() {
               <div>
                 <div className="font-bold text-lg text-slate-800">{viewEmployee.fullName}</div>
                 <div className="flex items-center gap-2 mt-0.5">
-                  <span className="font-mono font-bold text-xs text-blue-600 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                  <span className="tabular-nums font-bold text-xs text-blue-600 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
                     {viewEmployee.code}
                   </span>
                   <Tag color={viewEmployee.role === 'HR' ? 'red' : viewEmployee.role === 'MANAGER' ? 'blue' : 'green'}>
@@ -5366,7 +5440,7 @@ export default function PMSDashboard() {
                 {viewEmployee.position?.name} ({viewEmployee.position?.code})
               </Descriptions.Item>
               <Descriptions.Item label="Tài khoản hệ thống (User)">
-                <span className="font-mono">{viewEmployee.username || `emp_${viewEmployee.code.toLowerCase()}`}</span>
+                <span className="tabular-nums font-medium">{viewEmployee.username || `emp_${viewEmployee.code.toLowerCase()}`}</span>
               </Descriptions.Item>
               <Descriptions.Item label="Người quản lý trực tiếp (managerId)">
                 {viewEmployee.manager ? (
@@ -5672,7 +5746,7 @@ export default function PMSDashboard() {
                   <div className="text-xs font-bold text-rose-500 mb-1">
                     Các dòng có cảnh báo/lỗi ({importResult.errors.length}):
                   </div>
-                  <div className="max-h-36 overflow-y-auto text-xs text-rose-600 bg-rose-50 p-2.5 rounded-lg space-y-1 font-mono">
+                  <div className="max-h-36 overflow-y-auto text-xs text-rose-600 bg-rose-50 p-2.5 rounded-lg space-y-1 tabular-nums">
                     {importResult.errors.map((err, i) => (
                       <div key={i}>{err}</div>
                     ))}
@@ -5889,7 +5963,7 @@ export default function PMSDashboard() {
                         <span className="text-xs font-bold text-slate-800">{l.title}</span>
                         <span className="text-xs">{l.stars}</span>
                       </div>
-                      <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
+                      <span className="text-[11px] tabular-nums font-bold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
                         {l.lvl} điểm
                       </span>
                     </div>
@@ -5972,7 +6046,7 @@ export default function PMSDashboard() {
                   Tổng tỷ lệ trọng số hiện tại:
                 </span>
                 <span
-                  className={`font-mono text-base font-black px-2.5 py-0.5 rounded-lg border ${
+                  className={`tabular-nums text-base font-black px-2.5 py-0.5 rounded-lg border ${
                     isTotalWeightValid
                       ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                       : currentTotalWeight < 100
@@ -6448,7 +6522,7 @@ export default function PMSDashboard() {
                   label={<span className="text-xs font-semibold text-slate-600">1. Ngày mở kỳ (Start Date)</span>}
                   rules={[{ required: true, message: 'Chọn ngày mở kỳ!' }]}
                 >
-                  <Input type="date" className="h-10 rounded-xl text-xs font-mono" />
+                  <Input type="date" className="h-10 rounded-xl text-xs tabular-nums" />
                 </Form.Item>
 
                 <Form.Item
@@ -6460,7 +6534,7 @@ export default function PMSDashboard() {
                   }
                   rules={[{ required: true, message: 'Chọn hạn chót tự đánh giá!' }]}
                 >
-                  <Input type="date" className="h-10 rounded-xl text-xs font-mono border-blue-200" />
+                  <Input type="date" className="h-10 rounded-xl text-xs tabular-nums border-blue-200" />
                 </Form.Item>
 
                 <Form.Item
@@ -6472,7 +6546,7 @@ export default function PMSDashboard() {
                   }
                   rules={[{ required: true, message: 'Chọn hạn chót QL duyệt!' }]}
                 >
-                  <Input type="date" className="h-10 rounded-xl text-xs font-mono border-indigo-200" />
+                  <Input type="date" className="h-10 rounded-xl text-xs tabular-nums border-indigo-200" />
                 </Form.Item>
 
                 <Form.Item
@@ -6480,7 +6554,7 @@ export default function PMSDashboard() {
                   label={<span className="text-xs font-semibold text-slate-600">4. Ngày kết thúc kỳ (End Date)</span>}
                   rules={[{ required: true, message: 'Chọn ngày kết thúc!' }]}
                 >
-                  <Input type="date" className="h-10 rounded-xl text-xs font-mono" />
+                  <Input type="date" className="h-10 rounded-xl text-xs tabular-nums" />
                 </Form.Item>
               </div>
 
@@ -6493,7 +6567,7 @@ export default function PMSDashboard() {
                 }
                 className="mb-0"
               >
-                <Input type="date" className="h-10 rounded-xl text-xs font-mono border-indigo-200" />
+                <Input type="date" className="h-10 rounded-xl text-xs tabular-nums border-indigo-200" />
               </Form.Item>
             </div>
 
@@ -6762,6 +6836,87 @@ export default function PMSDashboard() {
         </div>
       </Modal>
 
+      {/* ================= MODAL XÁC NHẬN MẪU DỰ PHÒNG KHI PHÁT HÀNH PHIẾU ================= */}
+      <Modal
+        title="Xác nhận phát hành cho chức danh chưa có mẫu riêng"
+        open={Boolean(publishFallbackModal)}
+        onCancel={() => setPublishFallbackModal(null)}
+        confirmLoading={publishingForms}
+        okText="Xác nhận phát hành phiếu"
+        cancelText="Hủy để tạo mẫu riêng"
+        onOk={() => {
+          if (!publishFallbackModal) return;
+          if (publishFallbackMode === 'FALLBACK') {
+            if (!selectedFallbackTemplateId) {
+              message.warning('Vui lòng chọn mẫu phiếu dự phòng!');
+              return;
+            }
+            void handlePublishForms(publishFallbackModal.periodId, {
+              fallbackTemplateId: selectedFallbackTemplateId,
+            });
+          } else {
+            void handlePublishForms(publishFallbackModal.periodId, {
+              missingPolicy: 'SKIP',
+            });
+          }
+        }}
+        width={560}
+        destroyOnHidden
+      >
+        {publishFallbackModal && (
+          <div className="space-y-4 mt-3 text-xs text-slate-700">
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-1.5">
+              <div className="font-bold">
+                Các chức danh sau hiện chưa được thiết lập mẫu phiếu đánh giá riêng:
+              </div>
+              <ul className="list-disc pl-4 space-y-0.5">
+                {publishFallbackModal.missingPositions.map((m) => (
+                  <li key={m.positionId}>
+                    <strong>{m.positionName}</strong> ({m.employeeCount} nhân sự đang hoạt động)
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <Radio.Group
+              value={publishFallbackMode}
+              onChange={(e) => setPublishFallbackMode(e.target.value)}
+              className="flex flex-col gap-3 w-full"
+            >
+              <div className="p-3 rounded-xl border border-slate-200 bg-white space-y-2">
+                <Radio value="FALLBACK">
+                  <span className="font-semibold text-slate-800 text-xs">
+                    Áp dụng mẫu phiếu dự phòng do HR chỉ định cho các chức danh trên
+                  </span>
+                </Radio>
+                {publishFallbackMode === 'FALLBACK' && (
+                  <div className="pl-6">
+                    <Select
+                      className="w-full"
+                      value={selectedFallbackTemplateId}
+                      onChange={(val) => setSelectedFallbackTemplateId(val)}
+                      placeholder="Chọn mẫu phiếu dự phòng..."
+                      options={publishFallbackModal.availableTemplates.map((t) => ({
+                        value: t.id,
+                        label: t.name,
+                      }))}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="p-3 rounded-xl border border-slate-200 bg-white">
+                <Radio value="SKIP">
+                  <span className="font-semibold text-slate-800 text-xs">
+                    Bỏ qua các chức danh chưa có mẫu riêng (chỉ phát hành cho vị trí đã có mẫu)
+                  </span>
+                </Radio>
+              </div>
+            </Radio.Group>
+          </div>
+        )}
+      </Modal>
+
       {/* ================= MODAL BẢNG KPI CÓ SẴN (HR TOÀN CÔNG TY) ================= */}
       <Modal
         open={hrCatalogModalOpen}
@@ -6782,7 +6937,7 @@ export default function PMSDashboard() {
       </Modal>
 
       {/* ================= FOOTER ================= */}
-      <footer className="text-center text-xs text-slate-500 py-6 border-t border-slate-200/80 bg-white/40">
+      <footer className="text-center text-xs text-slate-500 pt-6 pb-24 border-t border-slate-200/80 bg-white/40">
         Hệ thống quản lý hiệu suất & Đánh giá xếp loại nhân sự (PMS Enterprise) • Bản quyền © 2026
       </footer>
     </div>

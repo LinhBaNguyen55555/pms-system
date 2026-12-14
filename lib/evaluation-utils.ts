@@ -112,8 +112,12 @@ export function getPeriodLocks(
   };
 }
 
+const VN_TIMEZONE = 'Asia/Ho_Chi_Minh';
+const HAS_TZ_SUFFIX_RE = /(Z|[+-]\d{2}:?\d{2})$/i;
+
 /**
- * Parse date input for AppraisalPeriod timeline; date-only YYYY-MM-DD defaults to 00:00Z (start) or 23:59:59Z (deadlines).
+ * Parse date input for AppraisalPeriod and Goal timelines in Vietnam business timezone (+07:00).
+ * Date-only YYYY-MM-DD defaults to 00:00:00.000+07:00 (start) or 23:59:59.999+07:00 (deadlines).
  */
 export function parsePeriodDateInput(raw: unknown, endOfDay = false): Date | null {
   if (raw instanceof Date) {
@@ -123,11 +127,38 @@ export function parsePeriodDateInput(raw: unknown, endOfDay = false): Date | nul
   const trimmed = raw.trim();
   if (!trimmed) return null;
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    const d = new Date(`${trimmed}${endOfDay ? 'T23:59:59.000Z' : 'T00:00:00.000Z'}`);
+    const d = new Date(`${trimmed}${endOfDay ? 'T23:59:59.999+07:00' : 'T00:00:00.000+07:00'}`);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (/^\d{4}-\d{2}-\d{2}T/.test(trimmed) && !HAS_TZ_SUFFIX_RE.test(trimmed)) {
+    const d = new Date(`${trimmed}+07:00`);
     return Number.isNaN(d.getTime()) ? null : d;
   }
   const d = new Date(trimmed);
   return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function formatDateVN(value: Date | string): string {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('vi-VN', { timeZone: VN_TIMEZONE });
+}
+
+export function formatDateTimeVN(value: Date | string): string {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('vi-VN', { timeZone: VN_TIMEZONE });
+}
+
+export function formatDateInputVN(value: Date | string): string {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: VN_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
 }
 
 /**

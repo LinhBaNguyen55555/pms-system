@@ -383,7 +383,7 @@ export default function EvaluationResultComparisonBlock({
         width={580}
         destroyOnHidden
       >
-        <div className="space-y-3 mt-3">
+        <div className="space-y-3 mt-3 mb-2">
           <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 leading-relaxed">
             Khi bạn gửi khiếu nại kèm lý do cụ thể, hệ thống sẽ tự động ghi nhận vào hồ sơ đánh giá và gửi thông báo tới <strong>trưởng bộ phận trực tiếp</strong> cùng <strong>hội đồng nhân sự</strong> để mở phiên phúc khảo.
           </div>

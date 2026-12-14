@@ -10,6 +10,18 @@ export async function GET(req: Request) {
     if (!session) {
       return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
     }
+    if (session.role !== 'HR' && session.role !== 'MANAGER') {
+      return NextResponse.json(
+        { error: 'Tài khoản nhân viên không có quyền truy cập danh sách nhân sự toàn công ty!' },
+        { status: 403 }
+      );
+    }
+    if (session.role === 'MANAGER' && !session.employeeId) {
+      return NextResponse.json(
+        { error: 'Tài khoản quản lý chưa liên kết hồ sơ nhân sự!' },
+        { status: 403 }
+      );
+    }
 
     const { searchParams } = new URL(req.url);
     const search = searchParams.get('search')?.trim() || '';
@@ -18,21 +30,42 @@ export async function GET(req: Request) {
     const managerId = searchParams.get('managerId');
     const status = searchParams.get('status');
 
-    const where: Prisma.EmployeeWhereInput = {};
+    if (session.role === 'MANAGER' && managerId && managerId !== 'all') {
+      const parsedFilterMgr = parsePositiveInt(managerId);
+      if (!parsedFilterMgr) {
+        return NextResponse.json({ error: 'Mã quản lý lọc không hợp lệ' }, { status: 400 });
+      }
+      if (parsedFilterMgr !== session.employeeId) {
+        return NextResponse.json(
+          { error: 'Bạn chỉ được phép truy xuất danh sách nhân sự thuộc phạm vi quản lý trực tiếp của mình!' },
+          { status: 403 }
+        );
+      }
+    }
+
+    const filterConditions: Prisma.EmployeeWhereInput[] = [];
+
+    if (session.role === 'MANAGER') {
+      filterConditions.push({
+        OR: [{ managerId: session.employeeId }, { id: session.employeeId }],
+      });
+    }
 
     if (status === 'active') {
-      where.isActive = true;
+      filterConditions.push({ isActive: true });
     } else if (status === 'inactive') {
-      where.isActive = false;
+      filterConditions.push({ isActive: false });
     }
 
     if (search) {
-      where.OR = [
-        { fullName: { contains: search, mode: 'insensitive' } },
-        { code: { contains: search, mode: 'insensitive' } },
-        { email: { contains: search, mode: 'insensitive' } },
-        { phone: { contains: search, mode: 'insensitive' } },
-      ];
+      filterConditions.push({
+        OR: [
+          { fullName: { contains: search, mode: 'insensitive' } },
+          { code: { contains: search, mode: 'insensitive' } },
+          { email: { contains: search, mode: 'insensitive' } },
+          { phone: { contains: search, mode: 'insensitive' } },
+        ],
+      });
     }
 
     if (departmentId && departmentId !== 'all') {
@@ -40,7 +73,7 @@ export async function GET(req: Request) {
       if (!parsedDeptId) {
         return NextResponse.json({ error: 'Mã phòng ban lọc không hợp lệ' }, { status: 400 });
       }
-      where.departmentId = parsedDeptId;
+      filterConditions.push({ departmentId: parsedDeptId });
     }
 
     if (positionId && positionId !== 'all') {
@@ -48,7 +81,7 @@ export async function GET(req: Request) {
       if (!parsedPosId) {
         return NextResponse.json({ error: 'Mã chức danh lọc không hợp lệ' }, { status: 400 });
       }
-      where.positionId = parsedPosId;
+      filterConditions.push({ positionId: parsedPosId });
     }
 
     if (managerId && managerId !== 'all') {
@@ -56,8 +89,11 @@ export async function GET(req: Request) {
       if (!parsedMgrId) {
         return NextResponse.json({ error: 'Mã quản lý lọc không hợp lệ' }, { status: 400 });
       }
-      where.managerId = parsedMgrId;
+      filterConditions.push({ managerId: parsedMgrId });
     }
+
+    const where: Prisma.EmployeeWhereInput =
+      filterConditions.length > 0 ? { AND: filterConditions } : {};
 
     const employees = await prisma.employee.findMany({
       relationLoadStrategy: 'join',

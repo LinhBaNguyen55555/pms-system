@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
@@ -310,10 +311,11 @@ async function main() {
   }
 
   // 7. Tạo Tài khoản Hội đồng Nhân sự tối cao (HR Council)
+  const hashedDefaultPassword = await bcrypt.hash('password123', 10);
   const hrLeaderUser = await prisma.user.upsert({
     where: { username: 'hr_council' },
     update: {},
-    create: { username: 'hr_council', password: 'password123', roleId: rHr.id },
+    create: { username: 'hr_council', password: hashedDefaultPassword, roleId: rHr.id },
   });
   await prisma.employee.upsert({
     where: { email: 'phuong.le@pms.corp' },
@@ -356,7 +358,7 @@ async function main() {
     const user = await prisma.user.upsert({
       where: { username },
       update: {},
-      create: { username, password: 'password123', roleId: rMgr.id },
+      create: { username, password: hashedDefaultPassword, roleId: rMgr.id },
     });
 
     const emp = await prisma.employee.upsert({
@@ -400,7 +402,7 @@ async function main() {
     const user = await prisma.user.upsert({
       where: { username },
       update: {},
-      create: { username, password: 'password123', roleId: rEmp.id },
+      create: { username, password: hashedDefaultPassword, roleId: rEmp.id },
     });
 
     await prisma.employee.upsert({
@@ -423,7 +425,7 @@ async function main() {
     });
   }
 
-  // 10. Khởi tạo Kỳ đánh giá mẫu (US-03)
+  // 10. Khởi tạo Kỳ đánh giá mẫu (US-03) - Chuẩn múi giờ Việt Nam (+07:00)
   // Kỳ 1: Quý 1/2026 (Đã kết thúc)
   await prisma.appraisalPeriod.upsert({
     where: { id: 1 },
@@ -433,10 +435,10 @@ async function main() {
     },
     create: {
       name: 'Đánh giá hiệu suất toàn diện doanh nghiệp - Quý 1/2026',
-      startDate: new Date('2026-03-01'),
-      endDate: new Date('2026-03-31'),
-      selfReviewDeadline: new Date('2026-03-20T23:59:59'),
-      managerReviewDeadline: new Date('2026-03-28T23:59:59'),
+      startDate: new Date('2026-03-01T00:00:00.000+07:00'),
+      endDate: new Date('2026-03-31T23:59:59.999+07:00'),
+      selfReviewDeadline: new Date('2026-03-20T23:59:59.999+07:00'),
+      managerReviewDeadline: new Date('2026-03-28T23:59:59.999+07:00'),
       status: 'CLOSED',
     },
   });
@@ -450,10 +452,10 @@ async function main() {
     },
     create: {
       name: 'Đánh giá hiệu suất toàn diện doanh nghiệp - Quý 4/2026',
-      startDate: new Date('2026-10-01'),
-      endDate: new Date('2026-12-31'),
-      selfReviewDeadline: new Date('2026-12-20T23:59:59'),
-      managerReviewDeadline: new Date('2026-12-28T23:59:59'),
+      startDate: new Date('2026-10-01T00:00:00.000+07:00'),
+      endDate: new Date('2026-12-31T23:59:59.999+07:00'),
+      selfReviewDeadline: new Date('2026-12-20T23:59:59.999+07:00'),
+      managerReviewDeadline: new Date('2026-12-28T23:59:59.999+07:00'),
       status: 'OPEN',
     },
   });

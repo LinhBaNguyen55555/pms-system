@@ -272,7 +272,7 @@ export default function AuditLogAndBackupWorkspace({
     {
       title: 'Tài khoản thao tác',
       key: 'actor',
-      width: 210,
+      width: 190,
       align: 'left',
       render: (_, record) => {
         const roleName = record.actor.role?.name || 'EMPLOYEE';
@@ -298,7 +298,7 @@ export default function AuditLogAndBackupWorkspace({
     {
       title: 'Hành động',
       key: 'action',
-      width: 185,
+      width: 165,
       align: 'center',
       render: (_, record) => {
         const meta = ACTION_META[record.action] || { label: record.action, color: 'default' };
@@ -317,7 +317,7 @@ export default function AuditLogAndBackupWorkspace({
     {
       title: 'Phạm vi / nhân sự',
       key: 'scope',
-      width: 215,
+      width: 195,
       align: 'left',
       render: (_, record) => {
         const periodName = record.period?.name || record.form?.period?.name || '—';
@@ -341,7 +341,7 @@ export default function AuditLogAndBackupWorkspace({
     {
       title: 'Thay đổi chi tiết',
       key: 'changes',
-      width: 270,
+      width: 245,
       align: 'left',
       render: (_, record) => {
         const changes = Array.isArray(record.changes) ? record.changes : [];
@@ -367,7 +367,7 @@ export default function AuditLogAndBackupWorkspace({
       title: 'Diễn giải & Ghi chú',
       dataIndex: 'comment',
       key: 'comment',
-      width: 260,
+      width: 220,
       align: 'left',
       render: (value: string | null | undefined) => (
         <div className="text-xs text-slate-700 leading-relaxed text-justify [text-align-last:left]">
@@ -470,7 +470,7 @@ export default function AuditLogAndBackupWorkspace({
   return (
     <div className="space-y-6">
       {/* Header card */}
-      <div className="glass-card rounded-2xl p-6 space-y-5">
+      <div className="glass-card rounded-2xl p-4 2xl:p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2 m-0">
@@ -565,14 +565,14 @@ export default function AuditLogAndBackupWorkspace({
           columns={auditColumns}
           dataSource={logs}
           pagination={{ pageSize: 12, showSizeChanger: false }}
-          scroll={{ x: 1120 }}
+          scroll={{ x: 1060 }}
           size="middle"
           className="[&_th]:!text-center"
         />
       </div>
 
       {/* Section 2: Period Lock & Backup Snapshots */}
-      <div className="glass-card rounded-2xl p-6 space-y-4">
+      <div className="glass-card rounded-2xl p-4 2xl:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 m-0">

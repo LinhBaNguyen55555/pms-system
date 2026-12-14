@@ -110,6 +110,7 @@ export default function ManagerEvaluationWorkspace({
     DAO_TAO_LAI: '',
   });
   const [savingAction, setSavingAction] = useState<'DRAFT' | 'SUBMIT' | null>(null);
+  const [confirmLateBypass, setConfirmLateBypass] = useState(false);
   const [expandedRubricDetailId, setExpandedRubricDetailId] = useState<number | null>(null);
 
   const loadedPeriodRef = useRef<number | null>(null);
@@ -215,6 +216,7 @@ export default function ManagerEvaluationWorkspace({
     }
     setSelectedRewards(nextTypes);
     setRewardReasons(nextReasons);
+    setConfirmLateBypass(false);
     setExpandedRubricDetailId(null);
   };
 
@@ -243,6 +245,16 @@ export default function ManagerEvaluationWorkspace({
 
   const handleSaveManagerReview = async (action: 'DRAFT' | 'SUBMIT') => {
     if (!reviewingForm) return;
+
+    const needsSelfFirst = reviewingForm.status === 'NOT_STARTED' || reviewingForm.status === 'DRAFT';
+    if (needsSelfFirst && !reviewingForm.isPastSelfDeadline) {
+      message.warning('Nhân viên chưa nộp bản tự đánh giá và vẫn đang trong thời hạn tự chấm!');
+      return;
+    }
+    if (needsSelfFirst && reviewingForm.isPastSelfDeadline && !confirmLateBypass) {
+      message.warning('Vui lòng tick xác nhận ngoại lệ chấm thay do nhân viên đã quá hạn tự chấm!');
+      return;
+    }
 
     if (action === 'SUBMIT') {
       if (mgrScoredCount < reviewingForm.details.length) {
@@ -277,6 +289,7 @@ export default function ManagerEvaluationWorkspace({
             type,
             reason: rewardReasons[type]?.trim() || '',
           })),
+          allowLateBypass: confirmLateBypass,
         }),
       });
       const data = await res.json();
@@ -403,7 +416,8 @@ export default function ManagerEvaluationWorkspace({
     {
       title: 'Thao tác',
       key: 'action',
-      width: 170,
+      width: 194,
+      fixed: 'right',
       align: 'center',
       render: (_, record) => {
         const locked = Boolean(record.isManagerReviewLocked);
@@ -616,7 +630,7 @@ export default function ManagerEvaluationWorkspace({
   const isDrawerLocked = Boolean(reviewingForm?.isManagerReviewLocked);
 
   return (
-    <div className="glass-card p-6 rounded-2xl space-y-5">
+    <div className="glass-card p-4 2xl:p-6 rounded-2xl space-y-5">
       {/* Switcher: Chấm điểm kỳ này vs Phiên phúc khảo */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
@@ -778,11 +792,38 @@ export default function ManagerEvaluationWorkspace({
             )}
 
             {(reviewingForm.status === 'NOT_STARTED' || reviewingForm.status === 'DRAFT') && (
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center gap-2 text-xs text-amber-900">
-                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>
-                  Nhân viên này chưa nộp bản tự đánh giá chính thức. Bạn vẫn có thể chấm điểm đối chiếu nếu cần chốt đúng hạn phòng ban.
-                </span>
+              <div
+                className={`p-3.5 rounded-xl border text-xs space-y-2 ${
+                  reviewingForm.isPastSelfDeadline
+                    ? 'bg-amber-50 border-amber-200 text-amber-950'
+                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle
+                    className={`w-4 h-4 shrink-0 mt-0.5 ${
+                      reviewingForm.isPastSelfDeadline ? 'text-amber-600' : 'text-rose-600'
+                    }`}
+                  />
+                  <span>
+                    {reviewingForm.isPastSelfDeadline
+                      ? 'Nhân viên đã quá hạn tự đánh giá nhưng chưa nộp phiếu. Để không bỏ sót tiến độ phòng ban, bạn cần xác nhận ngoại lệ bên dưới trước khi lưu/gửi kết quả chấm thay.'
+                      : 'Nhân viên chưa hoàn tất nộp bản tự đánh giá và hiện vẫn đang trong hạn tự chấm. Vui lòng gửi thông báo đôn đốc và chờ nhân viên tự chấm xong trước khi trưởng bộ phận đánh giá đối chiếu.'}
+                  </span>
+                </div>
+                {reviewingForm.isPastSelfDeadline && (
+                  <div className="pl-6">
+                    <Checkbox
+                      disabled={isDrawerLocked}
+                      checked={confirmLateBypass}
+                      onChange={(e) => setConfirmLateBypass(e.target.checked)}
+                    >
+                      <span className="text-xs font-semibold text-amber-950">
+                        Xác nhận ngoại lệ: chấm thay do nhân viên quá hạn tự đánh giá
+                      </span>
+                    </Checkbox>
+                  </div>
+                )}
               </div>
             )}
 
@@ -905,7 +946,12 @@ export default function ManagerEvaluationWorkspace({
             </div>
 
             {/* Footer Controls */}
-            {!isDrawerLocked && (
+            {!isDrawerLocked && (() => {
+              const needsSelfFirst =
+                reviewingForm.status === 'NOT_STARTED' || reviewingForm.status === 'DRAFT';
+              const blockedByOrder =
+                needsSelfFirst && (!reviewingForm.isPastSelfDeadline || !confirmLateBypass);
+              return (
               <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200">
                 <div className="text-xs text-slate-600 tabular-nums">
                   Đã chấm: <strong>{mgrScoredCount}/{reviewingForm.details.length}</strong> tiêu chí
@@ -915,7 +961,7 @@ export default function ManagerEvaluationWorkspace({
                   <Button
                     icon={<Save className="w-4 h-4" />}
                     loading={savingAction === 'DRAFT'}
-                    disabled={savingAction === 'SUBMIT'}
+                    disabled={savingAction === 'SUBMIT' || blockedByOrder}
                     onClick={() => handleSaveManagerReview('DRAFT')}
                     className="h-10 rounded-xl font-semibold"
                   >
@@ -927,13 +973,14 @@ export default function ManagerEvaluationWorkspace({
                     description={`Điểm QL: ${liveManagerTotal ?? 0}/100 • Xếp loại dự kiến: Hạng ${livePredictedGrade?.grade || '—'}`}
                     okText="Xác nhận gửi"
                     cancelText="Kiểm tra lại"
+                    disabled={blockedByOrder}
                     onConfirm={() => handleSaveManagerReview('SUBMIT')}
                   >
                     <Button
                       type="primary"
                       icon={<Send className="w-4 h-4" />}
                       loading={savingAction === 'SUBMIT'}
-                      disabled={savingAction === 'DRAFT'}
+                      disabled={savingAction === 'DRAFT' || blockedByOrder}
                       className="h-10 rounded-xl font-semibold bg-indigo-600"
                     >
                       Hoàn tất &amp; Gửi lên hội đồng nhân sự
@@ -941,7 +988,8 @@ export default function ManagerEvaluationWorkspace({
                   </Popconfirm>
                 </Space>
               </div>
-            )}
+              );
+            })()}
 
             {reviewingForm.status === 'COMPLETED' && reviewingForm.councilNote && (
               <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-start gap-2">

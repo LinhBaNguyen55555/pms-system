@@ -28,60 +28,65 @@ export async function POST(
       return NextResponse.json({ error: 'Mã phiếu đánh giá không hợp lệ' }, { status: 400 });
     }
 
-    const form = await prisma.evaluationForm.findUnique({
-      relationLoadStrategy: 'join',
-      where: { id: formId },
-      include: {
-        period: true,
-        feedbacks: { select: { id: true, status: true } },
-      },
-    });
+    const txError = await prisma.$transaction(async (tx) => {
+      // Khóa dòng EvaluationForm để tuần tự hóa đồng thời giữa confirm và gửi phúc khảo (Issue 10)
+      const locked = await tx.$queryRaw<Array<{ id: number }>>`
+        SELECT id FROM "EvaluationForm" WHERE id = ${formId} FOR UPDATE
+      `;
+      if (locked.length === 0) {
+        return { status: 404 as const, error: 'Không tìm thấy phiếu đánh giá' };
+      }
 
-    if (!form) {
-      return NextResponse.json({ error: 'Không tìm thấy phiếu đánh giá' }, { status: 404 });
-    }
+      const form = await tx.evaluationForm.findUnique({
+        relationLoadStrategy: 'join',
+        where: { id: formId },
+        include: {
+          period: true,
+          feedbacks: { where: { status: 'PENDING' }, select: { id: true, status: true } },
+        },
+      });
 
-    if (form.employeeId !== session.employeeId) {
-      return NextResponse.json(
-        { error: 'Bạn chỉ có quyền xác nhận kết quả phiếu đánh giá của chính mình!' },
-        { status: 403 }
-      );
-    }
+      if (!form) {
+        return { status: 404 as const, error: 'Không tìm thấy phiếu đánh giá' };
+      }
 
-    if (form.status !== 'COMPLETED') {
-      return NextResponse.json(
-        {
+      if (form.employeeId !== session.employeeId) {
+        return {
+          status: 403 as const,
+          error: 'Bạn chỉ có quyền xác nhận kết quả phiếu đánh giá của chính mình!',
+        };
+      }
+
+      if (form.status !== 'COMPLETED') {
+        return {
+          status: 400 as const,
           error:
             'Chỉ có thể xác nhận đồng thuận sau khi hội đồng nhân sự đã phê duyệt kết quả chính thức!',
-        },
-        { status: 400 }
-      );
-    }
+        };
+      }
 
-    if (form.feedbacks.some((fb) => fb.status === 'PENDING')) {
-      return NextResponse.json(
-        {
+      if (form.feedbacks.length > 0) {
+        return {
+          status: 400 as const,
           error:
             'Phiếu đang có khiếu nại chờ xử lý phúc khảo, chưa thể xác nhận đồng thuận kết quả!',
-        },
-        { status: 400 }
-      );
-    }
+        };
+      }
 
-    if (form.confirmedAt) {
-      return NextResponse.json(
-        { error: 'Bạn đã xác nhận đồng thuận kết quả kỳ đánh giá này trước đó rồi!' },
-        { status: 400 }
-      );
-    }
+      if (form.confirmedAt) {
+        return {
+          status: 400 as const,
+          error: 'Bạn đã xác nhận đồng thuận kết quả kỳ đánh giá này trước đó rồi!',
+        };
+      }
 
-    const confirmedTime = new Date();
-    await prisma.$transaction([
-      prisma.evaluationForm.update({
+      const confirmedTime = new Date();
+      await tx.evaluationForm.update({
         where: { id: formId },
         data: { confirmedAt: confirmedTime },
-      }),
-      prisma.approvalLog.create({
+      });
+
+      await tx.approvalLog.create({
         data: {
           formId,
           periodId: form.periodId,
@@ -90,16 +95,20 @@ export async function POST(
           previousState: form.status,
           newState: form.status,
           comment: 'Nhân sự đã xác nhận đồng thuận kết quả đánh giá và xếp loại chung cuộc',
-          changes: [
-            { label: 'Xác nhận kết quả', before: 'Chưa xác nhận', after: 'Đã đồng thuận' },
-          ],
+          changes: [{ label: 'Xác nhận kết quả', before: 'Chưa xác nhận', after: 'Đã đồng thuận' }],
         },
-      }),
-    ]);
+      });
+
+      return { ok: true as const, employeeId: form.employeeId, periodId: form.periodId };
+    });
+
+    if ('error' in txError) {
+      return NextResponse.json({ error: txError.error }, { status: txError.status });
+    }
 
     const [updated, goalsStub] = await Promise.all([
       fetchFullEvaluationForm(formId),
-      attachApprovedGoalsToForms([{ employeeId: form.employeeId, periodId: form.periodId }]),
+      attachApprovedGoalsToForms([{ employeeId: txError.employeeId, periodId: txError.periodId }]),
     ]);
 
     if (!updated) {

@@ -261,7 +261,7 @@ export default function SelfEvaluationPanel({
     {
       title: 'Tiêu chí đánh giá',
       key: 'criterion',
-      width: 280,
+      width: 240,
       render: (_, record) => (
         <div className="space-y-1.5 text-left">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -302,7 +302,7 @@ export default function SelfEvaluationPanel({
       title: 'Trọng số',
       dataIndex: 'weight',
       key: 'weight',
-      width: 92,
+      width: 82,
       align: 'center',
       render: (w: number) => (
         <span className="tabular-nums font-bold text-slate-800 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
@@ -313,7 +313,7 @@ export default function SelfEvaluationPanel({
     {
       title: 'Tự đánh giá & Ghi chú',
       key: 'selfScore',
-      width: 270,
+      width: 235,
       render: (_, record) => {
         const val = scoreDraft[record.id] ?? null;
         const weightedPts =
@@ -355,7 +355,7 @@ export default function SelfEvaluationPanel({
     {
       title: 'Minh chứng công việc',
       key: 'evidences',
-      width: 245,
+      width: 215,
       render: (_, record) => {
         const list = record.evidences || [];
         return (
@@ -442,7 +442,7 @@ export default function SelfEvaluationPanel({
     columns.push({
       title: 'QL / HĐ duyệt',
       key: 'managerScore',
-      width: 135,
+      width: 120,
       align: 'center',
       render: (_, record) => {
         if (record.managerScore === null || record.managerScore === undefined) {
@@ -472,7 +472,7 @@ export default function SelfEvaluationPanel({
   }
 
   return (
-    <div className="glass-card p-6 rounded-2xl border border-indigo-200/80 space-y-5">
+    <div className="glass-card p-4 2xl:p-6 rounded-2xl border border-indigo-200/80 space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 pb-4">
         <div>
@@ -531,7 +531,7 @@ export default function SelfEvaluationPanel({
         columns={columns}
         dataSource={form.details}
         pagination={false}
-        scroll={{ x: 960 }}
+        scroll={{ x: 892 }}
         size="middle"
       />
 

@@ -39,6 +39,7 @@ import {
   type GoalPeriodOption,
   type GoalSummary,
 } from './types';
+import { formatDateInputVN, formatDateVN } from '@/components/evaluations/types';
 import DirectCommentButton from '@/components/comments/DirectCommentButton';
 
 interface EmployeeGoalPanelProps {
@@ -174,8 +175,8 @@ export default function EmployeeGoalPanel({
   const openCreateModal = () => {
     setEditingGoal(null);
     const defaultDue = activePeriod?.endDate
-      ? new Date(activePeriod.endDate).toISOString().slice(0, 10)
-      : new Date().toISOString().slice(0, 10);
+      ? formatDateInputVN(activePeriod.endDate)
+      : formatDateInputVN(new Date());
     const remainingWeight = Math.max(0, Math.round((100 - summary.totalWeight) * 100) / 100);
     setGoalDraft({
       title: '',
@@ -194,7 +195,7 @@ export default function EmployeeGoalPanel({
       expectedOutput: goal.expectedOutput,
       description: goal.description || '',
       weight: goal.weight,
-      dueDate: new Date(goal.dueDate).toISOString().slice(0, 10),
+      dueDate: formatDateInputVN(goal.dueDate),
     });
     setGoalModalOpen(true);
   };
@@ -461,7 +462,7 @@ export default function EmployeeGoalPanel({
       align: 'center',
       render: (val: string) => (
         <span className="text-xs text-slate-700 tabular-nums">
-          {new Date(val).toLocaleDateString('vi-VN')}
+          {formatDateVN(val)}
         </span>
       ),
     },
@@ -570,7 +571,7 @@ export default function EmployeeGoalPanel({
   ];
 
   return (
-    <div className="glass-card p-6 rounded-2xl space-y-5">
+    <div className="glass-card p-4 2xl:p-6 rounded-2xl space-y-5">
       {/* Header & Period Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200/80">
         <div className="flex items-center gap-3">
@@ -653,9 +654,9 @@ export default function EmployeeGoalPanel({
                 Hạn đăng ký KPI đầu kỳ:{' '}
                 <span className="tabular-nums">
                   {lockState.goalDeadline
-                    ? new Date(lockState.goalDeadline).toLocaleDateString('vi-VN')
+                    ? formatDateVN(lockState.goalDeadline)
                     : activePeriod
-                    ? `Theo hạn kỳ (${new Date(activePeriod.selfReviewDeadline).toLocaleDateString('vi-VN')})`
+                    ? `Theo hạn kỳ (${formatDateVN(activePeriod.selfReviewDeadline)})`
                     : '—'}
                 </span>
               </div>
@@ -1006,7 +1007,7 @@ export default function EmployeeGoalPanel({
                 align: 'center',
                 render: (val: string) => (
                   <span className="text-xs text-slate-700 tabular-nums">
-                    {new Date(val).toLocaleDateString('vi-VN')}
+                    {formatDateVN(val)}
                   </span>
                 ),
               },

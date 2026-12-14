@@ -1,6 +1,6 @@
 import type { GoalSource, GoalStatus, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { parsePositiveInt } from '@/lib/evaluation-utils';
+import { parsePeriodDateInput, parsePositiveInt } from '@/lib/evaluation-utils';
 
 export type GoalAggregateStatus =
   | 'EMPTY'
@@ -275,7 +275,7 @@ export function validateGoalPayload(body: Record<string, unknown>):
   const expectedOutput =
     typeof body.expectedOutput === 'string' ? body.expectedOutput.trim() : '';
   const weightNum = Number(body.weight);
-  const dueDate = new Date(String(body.dueDate || ''));
+  const dueDate = parsePeriodDateInput(body.dueDate, true);
 
   if (!title) {
     return { ok: false, error: 'Tên mục tiêu KPI không được để trống' };
@@ -289,7 +289,7 @@ export function validateGoalPayload(body: Record<string, unknown>):
   if (!Number.isFinite(weightNum) || weightNum <= 0 || weightNum > 100) {
     return { ok: false, error: 'Tỷ trọng KPI phải lớn hơn 0% và không vượt quá 100%' };
   }
-  if (Number.isNaN(dueDate.getTime())) {
+  if (!dueDate || Number.isNaN(dueDate.getTime())) {
     return { ok: false, error: 'Hạn hoàn thành mục tiêu không hợp lệ' };
   }
 
@@ -322,7 +322,7 @@ export function validateCatalogItemPayload(body: Record<string, unknown>):
   const expectedOutput =
     typeof body.expectedOutput === 'string' ? body.expectedOutput.trim() : '';
   const weightNum = Number(body.suggestedWeight ?? body.weight ?? 25);
-  const dueDate = new Date(String(body.defaultDueDate ?? body.dueDate ?? ''));
+  const dueDate = parsePeriodDateInput(body.defaultDueDate ?? body.dueDate, true);
 
   if (!title) {
     return { ok: false, error: 'Tên công việc / mục tiêu KPI không được để trống' };
@@ -336,7 +336,7 @@ export function validateCatalogItemPayload(body: Record<string, unknown>):
   if (!Number.isFinite(weightNum) || weightNum <= 0 || weightNum > 100) {
     return { ok: false, error: 'Tỷ trọng gợi ý phải lớn hơn 0% và không vượt quá 100%' };
   }
-  if (Number.isNaN(dueDate.getTime())) {
+  if (!dueDate || Number.isNaN(dueDate.getTime())) {
     return { ok: false, error: 'Hạn hoàn thành dự kiến không hợp lệ' };
   }
 

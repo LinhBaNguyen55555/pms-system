@@ -39,6 +39,7 @@ export async function PUT(
 
     const body = await request.json();
     const action = body.action === 'SUBMIT' ? 'SUBMIT' : 'DRAFT';
+    const allowLateBypass = Boolean(body.allowLateBypass);
     const incomingDetails = Array.isArray(body.details) ? body.details : null;
     const managerNote = typeof body.managerNote === 'string' ? body.managerNote.trim() : '';
     const incomingProposals = Array.isArray(body.rewardProposals) ? body.rewardProposals : [];
@@ -94,6 +95,31 @@ export async function PUT(
         { error: 'Phiếu đã bị khóa chấm điểm (hết hạn quản lý duyệt, kỳ đã đóng hoặc hội đồng đã chốt kết quả)' },
         { status: 403 }
       );
+    }
+
+    const isLateBypassUsed =
+      (form.status === 'NOT_STARTED' || form.status === 'DRAFT') && locks.isPastSelfDeadline && allowLateBypass;
+
+    if (form.status === 'NOT_STARTED' || form.status === 'DRAFT') {
+      if (!locks.isPastSelfDeadline) {
+        return NextResponse.json(
+          {
+            error:
+              'Nhân viên chưa nộp bản tự đánh giá và vẫn đang trong thời hạn tự chấm! Vui lòng đôn đốc nhân viên hoàn tất trước khi chấm đối chiếu.',
+          },
+          { status: 400 }
+        );
+      }
+      if (!allowLateBypass) {
+        return NextResponse.json(
+          {
+            error:
+              'Nhân viên chưa nộp bản tự đánh giá (đã quá hạn tự chấm). Vui lòng xác nhận ngoại lệ chấm thay trước khi lưu hoặc gửi kết quả!',
+            requiresLateBypassConfirmation: true,
+          },
+          { status: 400 }
+        );
+      }
     }
 
     const validDetailIds = new Set(form.details.map((d) => d.id));
@@ -260,8 +286,8 @@ export async function PUT(
             newState: nextStatus,
             comment:
               action === 'SUBMIT'
-                ? `Quản lý chấm ${managerTotalScore ?? 0}/100 (Dự kiến hạng ${predictedScale?.grade || '—'}) • Đãi ngộ: ${proposalSummary}${diffText}`
-                : `Trưởng bộ phận lưu nháp sửa điểm đối chiếu${diffText}`,
+                ? `Quản lý chấm ${managerTotalScore ?? 0}/100 (Dự kiến hạng ${predictedScale?.grade || '—'}) • Đãi ngộ: ${proposalSummary}${isLateBypassUsed ? ' [Ngoại lệ quá hạn tự chấm]' : ''}${diffText}`
+                : `Trưởng bộ phận lưu nháp sửa điểm đối chiếu${isLateBypassUsed ? ' [Ngoại lệ quá hạn tự chấm]' : ''}${diffText}`,
             changes: scoreChanges as unknown as Prisma.InputJsonValue,
           },
         })

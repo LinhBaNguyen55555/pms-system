@@ -2,7 +2,7 @@ import { createHash } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
-import { EVALUATION_EVIDENCE_PUBLIC_SELECT, parsePositiveInt } from '@/lib/evaluation-utils';
+import { EVALUATION_EVIDENCE_PUBLIC_SELECT, formatDateInputVN, parsePositiveInt } from '@/lib/evaluation-utils';
 
 // GET: Tạo & Tải bản sao lưu dữ liệu toàn bộ kỳ đánh giá (.json + SHA-256 checksum) kèm lưu vết kiểm toán (Mục 8.3)
 export async function GET(
@@ -165,7 +165,7 @@ export async function GET(
       },
     });
 
-    const dateSlug = new Date().toISOString().slice(0, 10);
+    const dateSlug = formatDateInputVN(new Date());
     const fileContent = JSON.stringify({ checksumSha256, ...snapshotPayload }, null, 2);
 
     return new NextResponse(fileContent, {

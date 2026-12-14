@@ -275,7 +275,7 @@ export default function DirectCommentButton({
                 placeholder="Nhập câu hỏi hoặc nội dung giải trình (Ctrl + Enter để gửi)..."
                 disabled={submitting}
               />
-              <div className="flex items-center justify-between gap-2 pt-3">
+              <div className="flex items-center justify-between gap-2 pt-1">
                 <span className="text-[11px] text-slate-500">
                   Hệ thống sẽ gửi thông báo trực tiếp đến người liên quan.
                 </span>

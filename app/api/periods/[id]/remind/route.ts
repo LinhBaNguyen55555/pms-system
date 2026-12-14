@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
-import { parsePositiveInt } from '@/lib/evaluation-utils';
+import { formatDateVN, parsePositiveInt } from '@/lib/evaluation-utils';
 
 // POST: Gửi thông báo đôn đốc nộp bài có lưu vết Notification vào CSDL (US-03.4)
 export async function POST(
@@ -105,7 +105,7 @@ export async function POST(
     const reminderNote =
       typeof note === 'string' && note.trim()
         ? note.trim()
-        : `Vui lòng hoàn thành bản tự đánh giá cho kỳ "${period.name}" trước hạn ${new Date(period.selfReviewDeadline).toLocaleDateString('vi-VN')}.`;
+        : `Vui lòng hoàn thành bản tự đánh giá cho kỳ "${period.name}" trước hạn ${formatDateVN(period.selfReviewDeadline)}.`;
 
     const targetCount = pendingForms.length;
 

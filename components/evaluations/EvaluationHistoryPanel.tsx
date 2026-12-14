@@ -17,6 +17,7 @@ import {
 import {
   FEEDBACK_STATUS_CONFIG,
   FORM_STATUS_CONFIG,
+  formatDateVN,
   formatFileSize,
   resolveGradeClient,
   type EvaluationDetailItem,
@@ -152,7 +153,7 @@ export default function EvaluationHistoryPanel({
     {
       title: 'Kỳ đánh giá',
       key: 'period',
-      width: 260,
+      width: 235,
       render: (_, record) => (
         <div className="space-y-1 text-left">
           <div className="font-bold text-slate-900 text-[13px]">{record.period.name}</div>
@@ -161,8 +162,8 @@ export default function EvaluationHistoryPanel({
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 tabular-nums">
             <span>
-              {new Date(record.period.startDate).toLocaleDateString('vi-VN')} –{' '}
-              {new Date(record.period.endDate).toLocaleDateString('vi-VN')}
+              {formatDateVN(record.period.startDate)} –{' '}
+              {formatDateVN(record.period.endDate)}
             </span>
             <Tag
               color={
@@ -183,7 +184,7 @@ export default function EvaluationHistoryPanel({
     {
       title: 'Năm',
       key: 'year',
-      width: 80,
+      width: 72,
       align: 'center',
       render: (_, record) => (
         <span className="font-bold text-slate-700 tabular-nums">
@@ -195,7 +196,7 @@ export default function EvaluationHistoryPanel({
       title: 'Tự chấm',
       dataIndex: 'selfTotalScore',
       key: 'selfTotalScore',
-      width: 105,
+      width: 96,
       align: 'center',
       render: (val: number | null) =>
         val !== null && val !== undefined ? (
@@ -208,7 +209,7 @@ export default function EvaluationHistoryPanel({
       title: 'QL / HĐ chấm',
       dataIndex: 'managerTotalScore',
       key: 'managerTotalScore',
-      width: 115,
+      width: 105,
       align: 'center',
       render: (val: number | null) =>
         val !== null && val !== undefined ? (
@@ -221,7 +222,7 @@ export default function EvaluationHistoryPanel({
       title: 'Chung cuộc',
       dataIndex: 'finalScore',
       key: 'finalScore',
-      width: 110,
+      width: 102,
       align: 'center',
       render: (val: number | null) =>
         val !== null && val !== undefined ? (
@@ -233,7 +234,7 @@ export default function EvaluationHistoryPanel({
     {
       title: 'Xếp loại',
       key: 'finalGrade',
-      width: 105,
+      width: 96,
       align: 'center',
       render: (_, record) => {
         const effScore = record.finalScore ?? record.managerTotalScore ?? null;
@@ -259,7 +260,7 @@ export default function EvaluationHistoryPanel({
     {
       title: 'Xác nhận & Phúc khảo',
       key: 'confirmationAndFeedback',
-      width: 195,
+      width: 175,
       align: 'center',
       render: (_, record) => {
         const statusMeta = FORM_STATUS_CONFIG[record.status] || {
@@ -296,7 +297,8 @@ export default function EvaluationHistoryPanel({
     {
       title: 'Thao tác',
       key: 'action',
-      width: 155,
+      width: 156,
+      fixed: 'right',
       align: 'center',
       render: (_, record) => {
         const pendingFb = record.feedbacks?.some((f) => f.status === 'PENDING');
@@ -473,7 +475,7 @@ export default function EvaluationHistoryPanel({
   ];
 
   return (
-    <div className="glass-card p-6 rounded-2xl space-y-5">
+    <div className="glass-card p-4 2xl:p-6 rounded-2xl space-y-5">
       {/* Header & Single-row Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200/80">
         <div>

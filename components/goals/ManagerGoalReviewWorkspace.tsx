@@ -335,7 +335,8 @@ export default function ManagerGoalReviewWorkspace({
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 210,
+      width: 200,
+      fixed: 'right',
       align: 'center',
       render: (_: unknown, row: TeamGoalGroup) => (
         <Space size={6}>
@@ -543,7 +544,7 @@ export default function ManagerGoalReviewWorkspace({
   ];
 
   return (
-    <div className="glass-card p-6 rounded-2xl space-y-5">
+    <div className="glass-card p-4 2xl:p-6 rounded-2xl space-y-5">
       {/* Sub-navigation Switcher: Team Review vs Prepared KPI Catalog */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200">

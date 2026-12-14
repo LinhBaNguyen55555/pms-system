@@ -322,6 +322,7 @@ export default function AppealResolutionWorkspace({
       title: 'Thao tác',
       key: 'action',
       width: 145,
+      fixed: 'right',
       align: 'center',
       render: (_, record) =>
         record.status === 'PENDING' ? (
@@ -474,7 +475,7 @@ export default function AppealResolutionWorkspace({
         destroyOnHidden
       >
         {activeFeedback && (
-          <div className="space-y-4 mt-3 text-xs">
+          <div className="space-y-4 mt-3 mb-2 text-xs">
             {/* Employee & Comparison summary */}
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">

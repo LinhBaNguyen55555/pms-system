@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
-import { parsePositiveInt, resolveGrade } from '@/lib/evaluation-utils';
+import { formatDateVN, parsePositiveInt, resolveGrade } from '@/lib/evaluation-utils';
 import type { Prisma } from '@prisma/client';
 
 const VALID_GRADES = new Set(['A', 'B', 'C', 'D']);
@@ -71,8 +71,35 @@ export async function PUT(
       );
     }
 
-    const [feedback, gradingScales, hrRecipients] = await Promise.all([
-      prisma.evaluationFeedback.findUnique({
+    const [gradingScales, hrRecipients] = await Promise.all([
+      session.role === 'HR' && status === 'RESOLVED' && (hasScoreInput || hasGradeInput)
+        ? prisma.gradingScale.findMany({ orderBy: { minScore: 'desc' } })
+        : Promise.resolve([]),
+      session.role === 'MANAGER'
+        ? prisma.employee.findMany({
+            where: {
+              isActive: true,
+              id: { not: session.employeeId || -1 },
+              user: { role: { name: 'HR' } },
+            },
+            select: { id: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const responderName = session.fullName || session.username || session.role;
+    const resolvedAt = new Date();
+
+    const txResult = await prisma.$transaction(async (tx) => {
+      // Khóa dòng phúc khảo để tránh HR và Manager ghi đè kết luận đồng thời (Issue 09)
+      const locked = await tx.$queryRaw<Array<{ id: number }>>`
+        SELECT id FROM "EvaluationFeedback" WHERE id = ${feedbackId} FOR UPDATE
+      `;
+      if (locked.length === 0) {
+        return { status: 404 as const, payload: { error: 'Không tìm thấy yêu cầu phúc khảo' } };
+      }
+
+      const feedback = await tx.evaluationFeedback.findUnique({
         relationLoadStrategy: 'join',
         where: { id: feedbackId },
         include: {
@@ -91,149 +118,134 @@ export async function PUT(
             },
           },
         },
-      }),
-      session.role === 'HR' && status === 'RESOLVED' && (hasScoreInput || hasGradeInput)
-        ? prisma.gradingScale.findMany({ orderBy: { minScore: 'desc' } })
-        : Promise.resolve([]),
-      session.role === 'MANAGER'
-        ? prisma.employee.findMany({
-            where: {
-              isActive: true,
-              id: { not: session.employeeId || -1 },
-              user: { role: { name: 'HR' } },
-            },
-            select: { id: true },
-          })
-        : Promise.resolve([]),
-    ]);
+      });
 
-    if (!feedback) {
-      return NextResponse.json({ error: 'Không tìm thấy yêu cầu phúc khảo' }, { status: 404 });
-    }
-
-    if (session.employeeId && feedback.employeeId === session.employeeId) {
-      return NextResponse.json(
-        { error: 'Bạn không thể tự xử lý đơn khiếu nại của chính mình!' },
-        { status: 403 }
-      );
-    }
-
-    if (session.role === 'MANAGER' && feedback.employee.managerId !== session.employeeId) {
-      return NextResponse.json(
-        { error: 'Bạn chỉ có quyền xử lý phản hồi của nhân sự thuộc quyền quản lý trực tiếp!' },
-        { status: 403 }
-      );
-    }
-
-    if (feedback.status !== 'PENDING') {
-      return NextResponse.json(
-        { error: 'Phiên phúc khảo này đã được kết luận trước đó!' },
-        { status: 400 }
-      );
-    }
-
-    // Read-only enforcement on CLOSED period (8.3)
-    if (feedback.form.period.status === 'CLOSED' && (hasScoreInput || hasGradeInput)) {
-      return NextResponse.json(
-        {
-          error:
-            'Kỳ đánh giá đã khóa dữ liệu chỉ đọc (Read-only), không thể chỉnh sửa điểm số hoặc xếp loại lịch sử!',
-        },
-        { status: 403 }
-      );
-    }
-
-    let nextScore: number | undefined;
-    let nextGrade: string | undefined;
-
-    if (session.role === 'HR' && status === 'RESOLVED' && (hasScoreInput || hasGradeInput)) {
-      if (hasScoreInput) {
-        const parsedScore = Number(body.adjustedScore);
-        if (!Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > 100) {
-          return NextResponse.json(
-            { error: 'Điểm chung cuộc điều chỉnh phải nằm trong khoảng từ 0 đến 100!' },
-            { status: 400 }
-          );
-        }
-        nextScore = Math.round(parsedScore * 100) / 100;
-        nextGrade = resolveGrade(nextScore, gradingScales)?.grade || feedback.form.finalGrade || undefined;
+      if (!feedback) {
+        return { status: 404 as const, payload: { error: 'Không tìm thấy yêu cầu phúc khảo' } };
       }
 
-      if (hasGradeInput) {
-        const g = String(body.adjustedGrade).trim().toUpperCase();
-        if (!VALID_GRADES.has(g)) {
-          return NextResponse.json(
-            { error: 'Xếp loại điều chỉnh phải là A, B, C hoặc D!' },
-            { status: 400 }
-          );
-        }
-        nextGrade = g;
+      if (session.employeeId && feedback.employeeId === session.employeeId) {
+        return {
+          status: 403 as const,
+          payload: { error: 'Bạn không thể tự xử lý đơn khiếu nại của chính mình!' },
+        };
       }
-    }
 
-    const responderName = session.fullName || session.username || session.role;
-    const resolvedAt = new Date();
-    const hasRecalibration = nextScore !== undefined || nextGrade !== undefined;
+      if (session.role === 'MANAGER' && feedback.employee.managerId !== session.employeeId) {
+        return {
+          status: 403 as const,
+          payload: { error: 'Bạn chỉ có quyền xử lý phản hồi của nhân sự thuộc quyền quản lý trực tiếp!' },
+        };
+      }
 
-    const txOps: Prisma.PrismaPromise<unknown>[] = [
-      prisma.evaluationFeedback.update({
-        where: { id: feedbackId },
+      if (feedback.status !== 'PENDING') {
+        return {
+          status: 409 as const,
+          payload: { error: 'Phiên phúc khảo này đã được người khác kết luận trước đó!' },
+        };
+      }
+
+      // Read-only enforcement on CLOSED period (8.3)
+      if (feedback.form.period.status === 'CLOSED' && (hasScoreInput || hasGradeInput)) {
+        return {
+          status: 403 as const,
+          payload: {
+            error:
+              'Kỳ đánh giá đã khóa dữ liệu chỉ đọc (Read-only), không thể chỉnh sửa điểm số hoặc xếp loại lịch sử!',
+          },
+        };
+      }
+
+      let nextScore: number | undefined;
+      let nextGrade: string | undefined;
+
+      if (session.role === 'HR' && status === 'RESOLVED' && (hasScoreInput || hasGradeInput)) {
+        if (hasScoreInput) {
+          const parsedScore = Number(body.adjustedScore);
+          if (!Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > 100) {
+            return {
+              status: 400 as const,
+              payload: { error: 'Điểm chung cuộc điều chỉnh phải nằm trong khoảng từ 0 đến 100!' },
+            };
+          }
+          nextScore = Math.round(parsedScore * 100) / 100;
+          nextGrade = resolveGrade(nextScore, gradingScales)?.grade || feedback.form.finalGrade || undefined;
+        }
+
+        if (hasGradeInput) {
+          const g = String(body.adjustedGrade).trim().toUpperCase();
+          if (!VALID_GRADES.has(g)) {
+            return {
+              status: 400 as const,
+              payload: { error: 'Xếp loại điều chỉnh phải là A, B, C hoặc D!' },
+            };
+          }
+          nextGrade = g;
+        }
+      }
+
+      const conditionalUpdate = await tx.evaluationFeedback.updateMany({
+        where: { id: feedbackId, status: 'PENDING' },
         data: {
           status,
           response: responseText,
           respondedByName: responderName,
           respondedAt: resolvedAt,
         },
-      }),
-    ];
+      });
+      if (conditionalUpdate.count === 0) {
+        return {
+          status: 409 as const,
+          payload: { error: 'Phiên phúc khảo này đã được người khác kết luận trước đó!' },
+        };
+      }
 
-    if (hasRecalibration) {
-      const finalScoreVal = nextScore ?? feedback.form.finalScore ?? undefined;
-      const finalGradeVal = nextGrade ?? feedback.form.finalGrade ?? undefined;
-      const appealSummaryLine = `[Phúc khảo ${resolvedAt.toLocaleDateString('vi-VN')}]: Cập nhật ${finalScoreVal ?? '—'}/100 (Hạng ${finalGradeVal ?? '—'}) — ${responseText}`;
-      const combinedCouncilNote = feedback.form.councilNote
-        ? `${feedback.form.councilNote}\n${appealSummaryLine}`
-        : appealSummaryLine;
+      const hasRecalibration = nextScore !== undefined || nextGrade !== undefined;
 
-      txOps.push(
-        prisma.evaluationForm.update({
+      if (hasRecalibration) {
+        const finalScoreVal = nextScore ?? feedback.form.finalScore ?? undefined;
+        const finalGradeVal = nextGrade ?? feedback.form.finalGrade ?? undefined;
+        const appealSummaryLine = `[Phúc khảo ${formatDateVN(resolvedAt)}]: Cập nhật ${finalScoreVal ?? '—'}/100 (Hạng ${finalGradeVal ?? '—'}) — ${responseText}`;
+        const combinedCouncilNote = feedback.form.councilNote
+          ? `${feedback.form.councilNote}\n${appealSummaryLine}`
+          : appealSummaryLine;
+
+        await tx.evaluationForm.update({
           where: { id: feedback.formId },
           data: {
             ...(finalScoreVal !== undefined ? { finalScore: finalScoreVal } : {}),
             ...(finalGradeVal !== undefined ? { finalGrade: finalGradeVal } : {}),
             councilNote: combinedCouncilNote,
           },
-        })
-      );
-    }
+        });
+      }
 
-    const logDetail =
-      status === 'RESOLVED'
-        ? hasRecalibration
-          ? `Chấp thuận phúc khảo & Điều chỉnh kết quả thành ${nextScore ?? feedback.form.finalScore}/100 (Hạng ${nextGrade ?? feedback.form.finalGrade}): ${responseText}`
-          : `Đã giải quyết phúc khảo: ${responseText}`
-        : `Không chấp thuận khiếu nại: ${responseText}`;
+      const logDetail =
+        status === 'RESOLVED'
+          ? hasRecalibration
+            ? `Chấp thuận phúc khảo & Điều chỉnh kết quả thành ${nextScore ?? feedback.form.finalScore}/100 (Hạng ${nextGrade ?? feedback.form.finalGrade}): ${responseText}`
+            : `Đã giải quyết phúc khảo: ${responseText}`
+          : `Không chấp thuận khiếu nại: ${responseText}`;
 
-    const appealChanges = [
-      { label: 'Kết luận phúc khảo', before: feedback.status, after: status },
-      ...(hasRecalibration
-        ? [
-            {
-              label: 'Điểm chung cuộc (100)',
-              before: `${feedback.form.finalScore ?? '—'}`,
-              after: `${nextScore ?? feedback.form.finalScore ?? '—'}`,
-            },
-            {
-              label: 'Xếp loại chính thức',
-              before: feedback.form.finalGrade || '—',
-              after: nextGrade || feedback.form.finalGrade || '—',
-            },
-          ]
-        : []),
-    ];
+      const appealChanges = [
+        { label: 'Kết luận phúc khảo', before: feedback.status, after: status },
+        ...(hasRecalibration
+          ? [
+              {
+                label: 'Điểm chung cuộc (100)',
+                before: `${feedback.form.finalScore ?? '—'}`,
+                after: `${nextScore ?? feedback.form.finalScore ?? '—'}`,
+              },
+              {
+                label: 'Xếp loại chính thức',
+                before: feedback.form.finalGrade || '—',
+                after: nextGrade || feedback.form.finalGrade || '—',
+              },
+            ]
+          : []),
+      ];
 
-    txOps.push(
-      prisma.approvalLog.create({
+      await tx.approvalLog.create({
         data: {
           formId: feedback.formId,
           periodId: feedback.form.periodId,
@@ -244,15 +256,13 @@ export async function PUT(
           comment: logDetail,
           changes: appealChanges as unknown as Prisma.InputJsonValue,
         },
-      })
-    );
+      });
 
-    const recalibrationSuffix = hasRecalibration
-      ? ` Điểm/xếp loại mới: ${nextScore ?? feedback.form.finalScore}/100 — Hạng ${nextGrade ?? feedback.form.finalGrade}.`
-      : '';
+      const recalibrationSuffix = hasRecalibration
+        ? ` Điểm/xếp loại mới: ${nextScore ?? feedback.form.finalScore}/100 — Hạng ${nextGrade ?? feedback.form.finalGrade}.`
+        : '';
 
-    txOps.push(
-      prisma.notification.create({
+      await tx.notification.create({
         data: {
           employeeId: feedback.employeeId,
           periodId: feedback.form.periodId,
@@ -264,12 +274,10 @@ export async function PUT(
           type: 'APPEAL_RESOLVED',
           senderName: responderName,
         },
-      })
-    );
+      });
 
-    if (session.role === 'MANAGER' && hrRecipients.length > 0) {
-      txOps.push(
-        prisma.notification.createMany({
+      if (session.role === 'MANAGER' && hrRecipients.length > 0) {
+        await tx.notification.createMany({
           data: hrRecipients.map((hr) => ({
             employeeId: hr.id,
             periodId: feedback.form.periodId,
@@ -278,11 +286,15 @@ export async function PUT(
             type: 'APPEAL',
             senderName: responderName,
           })),
-        })
-      );
-    }
+        });
+      }
 
-    await prisma.$transaction(txOps);
+      return { status: 200 as const };
+    });
+
+    if (txResult.status !== 200) {
+      return NextResponse.json(txResult.payload, { status: txResult.status });
+    }
 
     const updatedFeedback = await prisma.evaluationFeedback.findUnique({
       relationLoadStrategy: 'join',
